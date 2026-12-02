@@ -10,6 +10,7 @@ import {
 } from './game/profile';
 import { Sound } from './game/sound';
 import { connectYandex, watchAd } from './platform/yandex';
+import { assetUrl } from './platform/assets';
 import './style.css';
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -180,7 +181,7 @@ function showArena(arena: Arena): void {
   byId('arena-name').textContent = arena.name;
   const stage = byId('game').parentElement!;
   stage.style.aspectRatio = `${arena.width} / ${arena.height}`;
-  stage.style.setProperty('--arena-background', `url("${import.meta.env.BASE_URL}assets/${ART_ASSETS[arena.background]}")`);
+  stage.style.setProperty('--arena-background', `url("${assetUrl(ART_ASSETS[arena.background])}")`);
   stage.style.setProperty('--arena-air', arena.palette.air);
 }
 

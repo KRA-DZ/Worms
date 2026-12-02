@@ -95,6 +95,19 @@
     </div>
   </dialog>
   <div id="notice" class="notice" role="status" hidden></div>
+  <section id="file-launch" hidden aria-labelledby="file-launch-title" style="box-sizing:border-box;max-width:34rem;margin:10vh auto;padding:1.75rem;background:#262329;border:1px solid #6c5550;border-radius:8px;color:#f8f1e4;font:1rem/1.5 system-ui,sans-serif">
+    <h1 id="file-launch-title" style="margin:0 0 .75rem;color:#ffc34c">Запусти игру через VS Code</h1>
+    <p>В терминале проекта выполни <code>npm ci</code> при первом запуске, затем <code>npm run play</code>. Браузер откроет игру по адресу localhost.</p>
+    <p>Для игры двойным щелчком скачай <strong>last-bolt-browser.zip</strong>, распакуй его и открой вложенный <strong>index.html</strong>.</p>
+    <a href="https://github.com/KRA-DZ/Worms/actions/workflows/checks.yml?query=branch%3Amain+is%3Asuccess" style="color:#ffc34c">Сборки игры на GitHub</a>
+  </section>
+  <script>
+    if (location.protocol === 'file:' && !window.lastBoltAssets) {
+      document.querySelector('.shell').hidden = true;
+      document.getElementById('file-launch').hidden = false;
+      document.body.style.backgroundColor = '#17171c';
+    }
+  </script>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

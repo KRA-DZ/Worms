@@ -6,6 +6,7 @@ import { AI_DIFFICULTIES, ARENAS, ART_ASSETS, TEAMS, WEAPONS, type Arena } from 
 import { paintTerrain } from './paint-terrain';
 import type { Skin } from './profile';
 import type { Sound } from './sound';
+import { assetUrl } from '../platform/assets';
 
 interface FieldUi {
   ready(): void;
@@ -52,7 +53,7 @@ export class Field extends Phaser.Scene {
 
   preload(): void {
     for (const [key, file] of Object.entries(ART_ASSETS)) {
-      this.load.image(key, import.meta.env.BASE_URL + 'assets/' + file);
+      this.load.image(key, assetUrl(file));
     }
   }
 
