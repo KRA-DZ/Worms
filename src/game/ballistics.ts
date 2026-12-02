@@ -20,14 +20,22 @@ export interface Shot extends Point {
 
 export type ShotResult = 'flying' | 'bounce' | 'impact' | 'miss';
 
-export function launch(robot: Target, aim: Aim, weapon: WeaponId): Shot {
+export function airTarget(width: number, power: number): number {
+  return 16 + (width - 32) * (power - 10) / 90;
+}
+
+export function airPower(width: number, x: number): number {
+  return 10 + 90 * (x - 16) / (width - 32);
+}
+
+export function launch(robot: Target, aim: Aim, weapon: WeaponId, width: number): Shot {
   const angle = aim.angle * Math.PI / 180;
   const speed = WEAPONS[weapon].speed * (0.25 + 0.75 * aim.power / 100);
   return {
-    x: robot.x + aim.direction * (10 + 24 * Math.cos(angle)),
-    y: robot.y - 24 - 24 * Math.sin(angle),
-    vx: Math.cos(angle) * speed * aim.direction,
-    vy: -Math.sin(angle) * speed,
+    x: weapon === 'air' ? airTarget(width, aim.power) : robot.x + aim.direction * (10 + 24 * Math.cos(angle)),
+    y: weapon === 'air' ? -32 : robot.y - 24 - 24 * Math.sin(angle),
+    vx: weapon === 'air' ? 0 : Math.cos(angle) * speed * aim.direction,
+    vy: weapon === 'air' ? WEAPONS.air.speed : -Math.sin(angle) * speed,
     age: 0,
     bounced: false,
     weapon,

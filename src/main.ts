@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { Battle, MOVE_BUDGET, type Mode } from './game/battle';
+import { Battle, BOOST_COST, MAX_TURNS, MOVE_BUDGET, type Mode } from './game/battle';
+import { SUPPLY_INTERVAL } from './game/arena-items';
 import { MATCH_KEY, MatchSlot } from './game/battle-save';
 import { AI_DIFFICULTIES, ARENAS, ART_ASSETS, TEAMS, WEAPONS, WEAPON_IDS, type Arena, type Difficulty, type Direction, type WeaponId } from './game/content';
 import { Field } from './game/field';
@@ -28,6 +29,8 @@ const resumeButton = byId<HTMLButtonElement>('resume-match');
 const angle = byId<HTMLInputElement>('angle');
 const power = byId<HTMLInputElement>('power');
 const fire = byId<HTMLButtonElement>('fire');
+const boost = byId<HTMLButtonElement>('boost');
+const supplyCaption = byId('supply-caption');
 
 const profile = readProfile({ getItem: key => localStorage.getItem(key) });
 const matchSlot = new MatchSlot({
@@ -54,9 +57,10 @@ const weaponButtons = Object.fromEntries(WEAPON_IDS.map((id, index) => {
   const button = document.createElement('button');
   button.className = 'weapon';
   button.type = 'button';
-  button.title = WEAPONS[id].hint;
-  button.innerHTML = `<span class="weapon-top"><span class="weapon-glyph" aria-hidden="true">${WEAPONS[id].glyph}</span>
-    <kbd>${index + 1}</kbd></span><strong>${WEAPONS[id].name}</strong><span class="ammo"></span>`;
+  button.title = `${WEAPONS[id].name} · ${WEAPONS[id].hint}`;
+  button.style.setProperty('--weapon-color', `#${WEAPONS[id].color.toString(16).padStart(6, '0')}`);
+  button.innerHTML = `<span class="weapon-name"><span class="weapon-glyph" aria-hidden="true">${WEAPONS[id].glyph}</span>
+    <strong>${WEAPONS[id].name}</strong></span><span class="weapon-meta"><span class="ammo"></span><kbd>${index + 1}</kbd></span>`;
   button.addEventListener('click', () => selectWeapon(id));
   byId('weapons').append(button);
   return [id, button];
@@ -242,6 +246,7 @@ function enterBattle(battle: Battle, resume = false): void {
   controls.hidden = false;
   byId('score').hidden = false;
   turnCaption.hidden = false;
+  supplyCaption.hidden = false;
   byId('pause-button').hidden = false;
   byId('match-mode').textContent = battle.mode === 'ai'
     ? `ИИ · ${AI_DIFFICULTIES[battle.difficulty].name.toLowerCase()}` : 'Локальный бой';
@@ -263,6 +268,7 @@ function goHome(): void {
   controls.hidden = true;
   byId('score').hidden = true;
   turnCaption.hidden = true;
+  supplyCaption.hidden = true;
   byId('pause-button').hidden = true;
   byId('match-mode').textContent = '';
   syncPause();
@@ -274,8 +280,16 @@ function updateBattle(battle: Battle): void {
   const enabled = field.playerCanAim;
   const team = TEAMS[battle.activeTeam];
   const ai = battle.mode === 'ai' && battle.activeTeam === 1;
-  byId('copper-hp').textContent = String(battle.totalHp(0));
-  byId('steel-hp').textContent = String(battle.totalHp(1));
+  const air = battle.weapon === 'air';
+  const spec = WEAPONS[battle.weapon];
+  for (const [index, color] of ['copper', 'steel'].entries()) {
+    const team = index as 0 | 1;
+    const health = battle.totalHp(team);
+    byId(color + '-hp').textContent = String(health);
+    const bar = byId<HTMLProgressElement>(color + '-bar');
+    bar.max = battle.arena.spawn[team].length * 100;
+    bar.value = health;
+  }
   byId('turn-clock').textContent = battle.phase === 'aim' ? String(Math.ceil(battle.remaining)).padStart(2, '0') : '–';
   byId('turn-clock').classList.toggle('urgent', battle.phase === 'aim' && battle.remaining <= 7);
   const caption = battle.phase === 'aim' ? ai ? 'Ход ИИ' : `Ход ${battle.turn} · ${team.name}` : battle.status;
@@ -283,12 +297,23 @@ function updateBattle(battle: Battle): void {
   turnCaption.style.setProperty('--team', team.color);
   byId('wind').textContent = Math.abs(battle.wind) < 3
     ? 'Ветер: штиль' : `Ветер: ${battle.wind < 0 ? '←' : '→'} ${Math.round(Math.abs(battle.wind))}`;
+  const nextDrop = (Math.floor(battle.turn / SUPPLY_INTERVAL) + 1) * SUPPLY_INTERVAL;
+  supplyCaption.hidden = battle.supplies.length === 0 && nextDrop > MAX_TURNS;
+  supplyCaption.textContent = battle.supplies.length
+    ? `Аирдроп · ${battle.supplies.length} на арене`
+    : `Аирдроп · ход ${nextDrop}`;
   angle.value = String(Math.round(battle.aim.angle));
   power.value = String(Math.round(battle.aim.power));
-  byId('angle-value').textContent = `${angle.value}°`;
-  byId('power-value').textContent = `${power.value}%`;
+  byId('angle-value').textContent = air ? '90°' : `${angle.value}°`;
+  byId('power-title').textContent = air ? 'Цель' : 'Сила';
+  power.setAttribute('aria-label', air ? 'Цель авиаудара' : 'Сила выстрела');
+  byId('power-value').textContent = air ? `${Math.round((battle.aim.power - 10) / 0.9)}%` : `${power.value}%`;
   byId('fuel').textContent = `${Math.ceil(battle.fuel / MOVE_BUDGET * 100)}%`;
+  byId('weapon-damage').textContent = `Урон до ${spec.damage}`;
+  byId('weapon-detail').textContent = spec.hint;
   angle.disabled = power.disabled = fire.disabled = !enabled;
+  angle.disabled ||= air;
+  boost.disabled = !enabled || battle.fuel < BOOST_COST;
   for (const button of movementButtons) button.disabled = !enabled;
   for (const id of WEAPON_IDS) {
     const button = weaponButtons[id];
@@ -321,13 +346,14 @@ function help(): void {
     <dl class="key-list">
       <div><dt>Ходьба</dt><dd><kbd>A</kbd> <kbd>D</kbd></dd></div>
       <div><dt>Прыжок</dt><dd><kbd>W</kbd></dd></div>
+      <div><dt>Реактивный рывок</dt><dd><kbd>E</kbd></dd></div>
       <div><dt>Прицел</dt><dd>Ползунок, мышь или <kbd>↑</kbd> <kbd>↓</kbd></dd></div>
       <div><dt>Разворот</dt><dd><kbd>Q</kbd></dd></div>
       <div><dt>Сила</dt><dd><kbd>−</kbd> <kbd>+</kbd></dd></div>
-      <div><dt>Оружие</dt><dd><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dd></div>
+      <div><dt>Оружие</dt><dd><kbd>1</kbd>–<kbd>6</kbd></dd></div>
       <div><dt>Выстрел</dt><dd><kbd>Space</kbd></dd></div>
     </dl>
-    <p class="fine">На телефоне используй кнопки, ползунки и касание арены для прицеливания.</p>`);
+    <p class="fine">К авиаудару можно прицелиться касанием арены. Чтобы подобрать аирдроп, подведи робота к приземлившемуся ящику.</p>`);
 }
 
 function pause(): void {
@@ -469,6 +495,9 @@ fire.addEventListener('click', shoot);
 byId('jump').addEventListener('click', () => {
   if (field.playerCanAim) field.battle?.jump();
 });
+boost.addEventListener('click', () => {
+  if (field.playerCanAim) field.battle?.boost();
+});
 byId('flip').addEventListener('click', () => {
   if (field.battle) changeAim({ direction: field.battle.aim.direction === 1 ? -1 : 1 });
 });
@@ -512,22 +541,26 @@ window.addEventListener('keydown', event => {
   const nativeKeyboardAction = interactive &&
     ((event.code === 'Space' && target.tagName !== 'INPUT') || (target.tagName === 'INPUT' && event.code.startsWith('Arrow')));
   if (nativeKeyboardAction) return;
-  const codes = ['KeyA', 'KeyD', 'KeyW', 'KeyQ', 'ArrowUp', 'ArrowDown', 'Equal', 'Minus', 'Space', 'Digit1', 'Digit2', 'Digit3'];
+  const weapon = event.code.startsWith('Digit') ? WEAPON_IDS[Number(event.code.slice(5)) - 1] : undefined;
+  if (weapon) {
+    event.preventDefault();
+    selectWeapon(weapon);
+    return;
+  }
+  const codes = ['KeyA', 'KeyD', 'KeyW', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'Equal', 'Minus', 'Space'];
   if (!codes.includes(event.code)) return;
   event.preventDefault();
   switch (event.code) {
     case 'KeyA': move(-1); break;
     case 'KeyD': move(1); break;
     case 'KeyW': if (!event.repeat) battle.jump(); break;
+    case 'KeyE': if (!event.repeat) battle.boost(); break;
     case 'KeyQ': if (!event.repeat) changeAim({ direction: battle.aim.direction === 1 ? -1 : 1 }); break;
     case 'ArrowUp': changeAim({ angle: battle.aim.angle + 2 }); break;
     case 'ArrowDown': changeAim({ angle: battle.aim.angle - 2 }); break;
     case 'Equal': changeAim({ power: battle.aim.power + 2 }); break;
     case 'Minus': changeAim({ power: battle.aim.power - 2 }); break;
     case 'Space': if (!event.repeat) shoot(); break;
-    case 'Digit1': selectWeapon('bolt'); break;
-    case 'Digit2': selectWeapon('slag'); break;
-    case 'Digit3': selectWeapon('hammer'); break;
   }
 });
 window.addEventListener('keyup', event => {

@@ -49,6 +49,34 @@ test('shipyard and AI difficulty survive reload and an abandoned replacement pro
   await expect(page.getByRole('button', { name: 'Продолжить бой' })).toBeVisible();
 });
 
+test('the battle HUD shows weapon damage, tracks a hit and announces supply drops', async ({ page }) => {
+  if (test.info().project.name === 'desktop') await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();
+  await expect(page.getByRole('timer', { name: 'Время хода' })).toHaveText(/^2[0-8]$/);
+  await expect(page.locator('#steel-hp')).toHaveText('200');
+  await expect(page.locator('#supply-caption')).toHaveText('Аирдроп · ход 3');
+  const controlsBottom = await page.locator('#battle-controls').evaluate(element => element.getBoundingClientRect().bottom + scrollY);
+  expect(controlsBottom).toBeLessThanOrEqual(page.viewportSize()!.height);
+  await page.getByRole('button', { name: 'Реактивный рывок' }).click();
+  await expect(page.locator('#fuel')).toHaveText('68%');
+
+  await page.getByRole('button', { name: /Авиаудар/ }).click();
+  await expect(page.locator('#weapon-damage')).toHaveText('Урон до 72');
+  await expect(page.getByRole('slider', { name: 'Угол выстрела' })).toBeDisabled();
+  await page.getByRole('slider', { name: 'Цель авиаудара' }).evaluate((slider: HTMLInputElement) => {
+    slider.value = '86';
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.getByRole('button', { name: /Огонь/ }).click();
+  await expect(page.getByRole('heading', { name: 'Ход команды «Стальные»' })).toBeVisible();
+  await expect.poll(async () => Number(await page.locator('#steel-hp').textContent())).toBeLessThan(200);
+  await page.getByRole('button', { name: 'Начать ход' }).click();
+  await page.getByRole('button', { name: /Огонь/ }).click();
+  await expect(page.getByRole('heading', { name: 'Ход команды «Медные»' })).toBeVisible();
+  await expect(page.locator('#supply-caption')).toHaveText('Аирдроп · 1 на арене');
+});
+
 test('a credited rewarded video updates the saved balance through the SDK', async ({ page }) => {
   await page.addInitScript(() => {
     window.YaGames = {

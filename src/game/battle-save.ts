@@ -1,5 +1,6 @@
 import { Battle, MAX_TURNS, MOVE_BUDGET, TURN_SECONDS, type BattleCheckpoint } from './battle';
-import { AI_DIFFICULTIES, ARENAS, WEAPONS, WEAPON_IDS, type Arena } from './content';
+import { AI_DIFFICULTIES, ARENAS, LIMITED_WEAPONS, WEAPONS, WEAPON_IDS, type Arena } from './content';
+import { SUPPLY_INTERVAL } from './arena-items';
 
 export const MATCH_KEY = 'last-bolt.match.v1';
 
@@ -20,7 +21,8 @@ function direction(value: unknown): boolean {
 
 function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
   const count = arena.spawn[0].length + arena.spawn[1].length;
-  const { phase, projectile, robots, activeId, activeTeam, aim, ammo, lastRobot, craters } = checkpoint;
+  const { phase, projectile, robots, activeId, activeTeam, aim, ammo, lastRobot, craters, mines, supplies } = checkpoint;
+  const dropLimit = Math.floor(MAX_TURNS / SUPPLY_INTERVAL);
 
   if (checkpoint.mode !== 'ai' && checkpoint.mode !== 'local') return false;
   if (!Object.hasOwn(AI_DIFFICULTIES, checkpoint.difficulty)) return false;
@@ -35,9 +37,10 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
     integer(robot.hp, 0, 100) && direction(robot.facing)
   ) || robots[activeId].team !== activeTeam) return false;
 
-  if (!Array.isArray(ammo) || ammo.length !== 2 || !ammo.every(item =>
-    integer(item?.slag, 0, WEAPONS.slag.charges) && integer(item?.hammer, 0, WEAPONS.hammer.charges)
-  )) return false;
+  if (!Array.isArray(ammo) || ammo.length !== 2 || !ammo.every(item => item && LIMITED_WEAPONS.every(id =>
+    integer(item[id], 0, WEAPONS[id].charges + dropLimit) ||
+    (id !== 'slag' && id !== 'hammer' && item[id] === undefined)
+  ))) return false;
 
   if (!Array.isArray(lastRobot) || lastRobot.length !== 2 || !lastRobot.every((value, team) =>
     integer(value, -1, arena.spawn[team].length - 1)
@@ -47,6 +50,14 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
     Array.isArray(crater) && crater.length === 3 && bounded(crater[0], -72, arena.width + 72) &&
     bounded(crater[1], -1000, arena.height + 28) && bounded(crater[2], 1, 100)
   )) return false;
+  if (mines !== undefined && (!Array.isArray(mines) || mines.length > MAX_TURNS || !mines.every(mine =>
+    bounded(mine?.x, 0, arena.width) && bounded(mine.y, -1000, arena.height) &&
+    integer(mine.armsAt, 2, MAX_TURNS + 1)
+  ))) return false;
+  if (supplies !== undefined && (!Array.isArray(supplies) || supplies.length > dropLimit || !supplies.every(supply =>
+    bounded(supply?.x, 0, arena.width) && bounded(supply.y, -25, arena.height) &&
+    (supply.kind === 'repair' || (supply.kind === 'ammo' && LIMITED_WEAPONS.includes(supply.weapon)))
+  ))) return false;
 
   if (!bounded(aim?.angle, 5, 87) || !bounded(aim?.power, 10, 100) || !direction(aim.direction)) return false;
   if (!WEAPON_IDS.includes(checkpoint.weapon) || !bounded(checkpoint.wind, -46, 46)) return false;

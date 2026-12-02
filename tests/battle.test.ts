@@ -29,7 +29,7 @@ describe('battle', () => {
     const choice = chooseShot(battle);
     battle.select(choice.weapon);
     battle.setAim(choice.aim);
-    const shot = launch(battle.active, battle.aim, battle.weapon);
+    const shot = launch(battle.active, battle.aim, battle.weapon, battle.arena.width);
     expect(predict(shot, battle.terrain, battle.robots, battle.wind)).toBe('impact');
     const solidBefore = battle.terrain.cells.reduce((count, cell) => count + cell, 0);
     expect(battle.fire()).toBe(true);

@@ -1,10 +1,12 @@
-import { SCRAP_YARD, WEAPONS, type Arena, type Difficulty, type Direction, type Team, type WeaponId } from './content';
+import { LIMITED_WEAPONS, SCRAP_YARD, WEAPONS, WEAPON_IDS, type Arena, type Difficulty, type Direction, type Team, type WeaponId } from './content';
 import { STEP, ROBOT_HEIGHT, advanceShot, damageAt, launch, type Aim, type Point, type Shot } from './ballistics';
 import { Terrain, type Crater } from './terrain';
+import { MINE_TRIGGER, REPAIR_HP, SUPPLY_INTERVAL, type Mine, type Supply } from './arena-items';
 
 export const TURN_SECONDS = 28;
 export const MOVE_BUDGET = 170;
 export const MAX_TURNS = 26;
+export const BOOST_COST = 56;
 const BODY_HALF_WIDTH = 9;
 
 export type Mode = 'ai' | 'local';
@@ -23,10 +25,11 @@ export type Effect =
   | { type: 'shot' | 'bounce' | 'jump' }
   | { type: 'blast'; x: number; y: number; weapon: WeaponId }
   | { type: 'damage'; x: number; y: number; value: number }
+  | { type: 'supply'; x: number; y: number; text: string }
   | { type: 'fall'; team: Team };
 
 type Ammo = Record<WeaponId, number>;
-type LimitedAmmo = Omit<Ammo, 'bolt'>;
+type LimitedAmmo = Pick<Ammo, 'slag' | 'hammer'> & Partial<Pick<Ammo, 'magnet' | 'mine' | 'air'>>;
 
 export interface BattleCheckpoint {
   version: 1;
@@ -36,6 +39,8 @@ export interface BattleCheckpoint {
   robots: Robot[];
   ammo: [LimitedAmmo, LimitedAmmo];
   craters: Crater[];
+  supplies?: Supply[];
+  mines?: Mine[];
   activeTeam: Team;
   activeId: number;
   lastRobot: [number, number];
@@ -53,7 +58,11 @@ export interface BattleCheckpoint {
 }
 
 function fullAmmo(): Ammo {
-  return { bolt: WEAPONS.bolt.charges, slag: WEAPONS.slag.charges, hammer: WEAPONS.hammer.charges };
+  return Object.fromEntries(WEAPON_IDS.map(id => [id, WEAPONS[id].charges])) as Ammo;
+}
+
+function limitedAmmo(ammo: Ammo): LimitedAmmo {
+  return Object.fromEntries(LIMITED_WEAPONS.map(id => [id, ammo[id]])) as LimitedAmmo;
 }
 
 export class Battle {
@@ -61,6 +70,8 @@ export class Battle {
   readonly robots: Robot[];
   readonly ammo: [Ammo, Ammo] = [fullAmmo(), fullAmmo()];
   readonly effects: Effect[] = [];
+  readonly supplies: Supply[] = [];
+  readonly mines: Mine[] = [];
   activeTeam: Team = 0;
   activeId = 0;
   turn = 1;
@@ -114,11 +125,10 @@ export class Battle {
       arenaId: this.arena.id,
       difficulty: this.difficulty,
       robots: this.robots.map(robot => ({ ...robot })),
-      ammo: [
-        { slag: this.ammo[0].slag, hammer: this.ammo[0].hammer },
-        { slag: this.ammo[1].slag, hammer: this.ammo[1].hammer },
-      ],
+      ammo: [limitedAmmo(this.ammo[0]), limitedAmmo(this.ammo[1])],
       craters: [...this.terrain.craters],
+      supplies: this.supplies.map(supply => ({ ...supply })),
+      mines: this.mines.map(mine => ({ ...mine })),
       activeTeam: this.activeTeam,
       activeId: this.activeId,
       lastRobot: [...this.lastRobot],
@@ -143,10 +153,11 @@ export class Battle {
       battle.robots[index] = { id, team, hp, x, y, vx, vy, facing };
     });
     for (const team of [0, 1] as const) {
-      battle.ammo[team].slag = checkpoint.ammo[team].slag;
-      battle.ammo[team].hammer = checkpoint.ammo[team].hammer;
+      for (const id of LIMITED_WEAPONS) battle.ammo[team][id] = checkpoint.ammo[team][id] ?? WEAPONS[id].charges;
       battle.lastRobot[team] = checkpoint.lastRobot[team];
     }
+    battle.supplies.push(...(checkpoint.supplies ?? []).map(supply => ({ ...supply })));
+    battle.mines.push(...(checkpoint.mines ?? []).map(mine => ({ ...mine })));
     battle.activeTeam = checkpoint.activeTeam;
     battle.activeId = checkpoint.activeId;
     battle.turn = checkpoint.turn;
@@ -188,13 +199,21 @@ export class Battle {
     this.effects.push({ type: 'jump' });
   }
 
+  boost(): void {
+    if (this.phase !== 'aim' || this.fuel < BOOST_COST || !this.grounded(this.active)) return;
+    this.fuel -= BOOST_COST;
+    this.active.vx = this.aim.direction * 190;
+    this.active.vy = -320;
+    this.effects.push({ type: 'jump' });
+  }
+
   fire(): boolean {
     if (this.phase !== 'aim' || this.ammo[this.activeTeam][this.weapon] <= 0 || this.active.hp <= 0) return false;
     this.ammo[this.activeTeam][this.weapon]--;
-    this.projectile = launch(this.active, this.aim, this.weapon);
+    this.projectile = launch(this.active, this.aim, this.weapon, this.arena.width);
     this.moveDirection = 0;
     this.phase = 'projectile';
-    this.status = 'Снаряд в полёте';
+    this.status = this.weapon === 'air' ? 'Приближается авиаудар' : 'Снаряд в полёте';
     this.effects.push({ type: 'shot' });
     return true;
   }
@@ -208,10 +227,14 @@ export class Battle {
       if (this.moveX(this.active, distance * this.moveDirection)) this.fuel -= distance;
     }
     for (const robot of this.robots) if (robot.hp > 0) this.stepRobot(robot);
+    this.stepMines();
+    this.stepSupplies();
 
     if (this.phase === 'aim') {
       if (this.active.hp <= 0) {
         this.settle('Робот выбыл');
+      } else if (this.totalHp(this.activeTeam === 0 ? 1 : 0) === 0) {
+        this.settle('Команда выбыла');
       } else {
         this.remaining = Math.max(0, this.remaining - STEP);
         if (this.remaining === 0) this.settle('Время вышло');
@@ -220,8 +243,14 @@ export class Battle {
       const result = advanceShot(this.projectile, this.terrain, this.robots, this.wind);
       if (result === 'bounce') this.effects.push({ type: 'bounce' });
       if (result === 'impact') {
-        this.explode(this.projectile, this.projectile.weapon);
-        this.settle('Разбираем завалы');
+        if (this.projectile.weapon === 'mine') {
+          const x = Math.max(12, Math.min(this.arena.width - 12, this.projectile.x));
+          this.mines.push({ x, y: Math.min(this.projectile.y, this.terrain.surface(x)), armsAt: this.turn + 1 });
+          this.settle('Мина установлена');
+        } else {
+          this.explode(this.projectile, this.projectile.weapon);
+          this.settle('Разбираем завалы');
+        }
       } else if (result === 'miss') {
         this.settle('Мимо');
       }
@@ -243,7 +272,8 @@ export class Battle {
   }
 
   private explode(point: Point, weapon: WeaponId): void {
-    this.terrain.carve(point.x, point.y, WEAPONS[weapon].radius * 0.70);
+    const pulling = weapon === 'magnet';
+    this.terrain.carve(point.x, point.y, WEAPONS[weapon].radius * (pulling ? 0.3 : 0.7));
     this.effects.push({ type: 'blast', x: point.x, y: point.y, weapon });
     for (const robot of this.robots) {
       if (robot.hp <= 0) continue;
@@ -251,10 +281,60 @@ export class Battle {
       if (damage === 0) continue;
       robot.hp -= damage;
       const side = robot.x >= point.x ? 1 : -1;
-      robot.vx = side * (44 + damage * 2.5);
-      robot.vy = -55 - damage * 1.6;
+      robot.vx = pulling ? -side * (96 + damage * 3.8) : side * (44 + damage * 2.5);
+      robot.vy = (pulling ? -88 : -55) - damage * 1.6;
       this.effects.push({ type: 'damage', x: robot.x, y: robot.y - ROBOT_HEIGHT, value: damage });
     }
+  }
+
+  private stepMines(): void {
+    for (let index = this.mines.length - 1; index >= 0; index--) {
+      const mine = this.mines[index];
+      const floor = this.terrain.surface(mine.x);
+      mine.y = Math.min(floor, mine.y + 240 * STEP);
+      if (mine.y >= this.arena.height) {
+        this.mines.splice(index, 1);
+      } else if (mine.y === floor && this.turn >= mine.armsAt && this.robots.some(robot =>
+        robot.hp > 0 && Math.abs(robot.x - mine.x) <= MINE_TRIGGER && Math.abs(robot.y - mine.y) < 22
+      )) {
+        this.mines.splice(index, 1);
+        this.explode({ x: mine.x, y: mine.y - 7 }, 'mine');
+      }
+    }
+  }
+
+  private stepSupplies(): void {
+    const robot = this.active;
+    for (let index = this.supplies.length - 1; index >= 0; index--) {
+      const supply = this.supplies[index];
+      let floor = this.terrain.surface(supply.x);
+      if (supply.y < floor) {
+        supply.x = Math.max(18, Math.min(this.arena.width - 18, supply.x + this.wind * 0.17 * STEP));
+        floor = this.terrain.surface(supply.x);
+        supply.y = Math.min(floor, supply.y + 132 * STEP);
+      }
+      if (supply.y >= this.arena.height) {
+        this.supplies.splice(index, 1);
+      } else if (this.phase === 'aim' && robot.hp > 0 && supply.y === floor &&
+        Math.abs(robot.x - supply.x) <= 23 && Math.abs(robot.y - supply.y) < 24) {
+        const repair = Math.min(REPAIR_HP, 100 - robot.hp);
+        if (supply.kind === 'repair' && repair === 0) continue;
+        if (supply.kind === 'ammo') this.ammo[robot.team][supply.weapon]++;
+        else robot.hp += repair;
+        this.supplies.splice(index, 1);
+        const text = supply.kind === 'ammo' ? `+1 · ${WEAPONS[supply.weapon].name}` : `+${repair} прочности`;
+        this.effects.push({ type: 'supply', x: robot.x, y: robot.y - ROBOT_HEIGHT, text });
+      }
+    }
+  }
+
+  private dropSupply(): void {
+    const width = this.arena.width;
+    const inward = this.active.x < width / 2 ? 1 : -1;
+    const x = Math.max(18, Math.min(width - 18, this.active.x + inward * (66 + 42 * this.random())));
+    const drop = Math.floor(this.turn / SUPPLY_INTERVAL);
+    const weapon = LIMITED_WEAPONS[Math.min(LIMITED_WEAPONS.length - 1, Math.floor(this.random() * LIMITED_WEAPONS.length))];
+    this.supplies.push(drop % 2 === 1 ? { x, y: -25, kind: 'ammo', weapon } : { x, y: -25, kind: 'repair' });
   }
 
   private nextTurn(): void {
@@ -285,6 +365,7 @@ export class Battle {
     this.phase = 'aim';
     this.status = '';
     this.rollWind();
+    if (this.turn % SUPPLY_INTERVAL === 0) this.dropSupply();
   }
 
   private rollWind(): void {

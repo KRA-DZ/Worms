@@ -22,10 +22,27 @@ export const WEAPONS = {
     gravity: 1.2, wind: 0.5, radius: 96, damage: 84, charges: 1,
     bounce: false, fuse: 5.2, color: 0xff9975,
   },
+  magnet: {
+    name: 'Магнит', hint: 'Стягивает роботов к месту попадания', glyph: '∩', speed: 610,
+    gravity: 0.85, wind: 1.15, radius: 116, damage: 30, charges: 1,
+    bounce: false, fuse: 5.2, color: 0xe7a1ff,
+  },
+  mine: {
+    name: 'Мина', hint: 'Взводится со следующего хода и срабатывает рядом с роботом', glyph: '◉', speed: 515,
+    gravity: 1.1, wind: 0.5, radius: 68, damage: 68, charges: 1,
+    bounce: false, fuse: 4.5, color: 0xf6a052,
+  },
+  air: {
+    name: 'Авиаудар', hint: 'Бьёт сверху по выбранной точке', glyph: '↓', speed: 330,
+    gravity: 0.42, wind: 0.1, radius: 82, damage: 72, charges: 1,
+    bounce: false, fuse: 3.2, color: 0xfff1a3,
+  },
 } as const;
 
 export type WeaponId = keyof typeof WEAPONS;
-export const WEAPON_IDS: WeaponId[] = ['bolt', 'slag', 'hammer'];
+export const LIMITED_WEAPONS = ['slag', 'hammer', 'magnet', 'mine', 'air'] as const;
+export type LimitedWeapon = typeof LIMITED_WEAPONS[number];
+export const WEAPON_IDS: readonly WeaponId[] = ['bolt', ...LIMITED_WEAPONS];
 
 export const AI_DIFFICULTIES = {
   easy: { name: 'Лёгкая', angleStep: 12, powerStep: 13, angleError: 10, powerError: 12 },

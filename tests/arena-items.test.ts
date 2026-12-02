@@ -1,0 +1,94 @@
+import { expect, it } from 'vitest';
+import { BOOST_COST, Battle, MOVE_BUDGET } from '../src/game/battle';
+import { airPower } from '../src/game/ballistics';
+
+function advanceUntil(battle: Battle, condition: () => boolean, maxTicks = 1500): void {
+  for (let tick = 0; tick < maxTicks && !condition(); tick++) battle.step();
+  expect(condition()).toBe(true);
+}
+
+it('calls a vertical aviation strike at the selected point', () => {
+  const battle = new Battle('local', undefined, () => 0.5);
+  const target = battle.robots[2];
+  battle.select('air');
+  battle.setAim({ power: airPower(battle.arena.width, target.x) });
+  expect(battle.fire()).toBe(true);
+  expect(battle.projectile).toMatchObject({ vx: 0, y: -32 });
+  expect(battle.projectile?.x).toBeCloseTo(target.x);
+  expect(battle.ammo[0].air).toBe(0);
+  advanceUntil(battle, () => battle.phase === 'settling');
+  expect(target.hp).toBeLessThan(65);
+  expect(battle.terrain.craters).toHaveLength(1);
+});
+
+it('pulls a robot inward when a magnetic charge impacts nearby', () => {
+  const battle = new Battle('local', undefined, () => 0.5);
+  const target = battle.robots[2];
+  const x = target.x - 44;
+  battle.select('magnet');
+  battle.fire();
+  Object.assign(battle.projectile!, { x, y: battle.terrain.surface(x) - 2, vx: 0, vy: 420 });
+  battle.step();
+  expect(battle.phase).toBe('settling');
+  expect(target.hp).toBeGreaterThan(70);
+  expect(target.hp).toBeLessThan(100);
+  expect(target.vx).toBeLessThan(-100);
+});
+
+it('plants a mine that arms on the next turn and detonates in proximity', () => {
+  const battle = new Battle('local', undefined, () => 0.5);
+  battle.select('mine');
+  battle.setAim({ power: 55 });
+  battle.fire();
+  advanceUntil(battle, () => battle.phase === 'settling');
+  expect(battle.mines).toHaveLength(1);
+  expect(battle.terrain.craters).toHaveLength(0);
+  const mine = battle.mines[0];
+  const target = battle.robots[2];
+  target.x = mine.x;
+  target.y = battle.terrain.surface(mine.x);
+  expect(mine.armsAt).toBe(2);
+  expect(target.hp).toBe(100);
+  advanceUntil(battle, () => battle.turn === 2);
+  advanceUntil(battle, () => battle.mines.length === 0);
+  expect(target.hp).toBeLessThan(100);
+  expect(battle.terrain.craters).toHaveLength(1);
+});
+
+it('drops ammunition and repairs on schedule, and collects only landed crates', () => {
+  const battle = new Battle('local', undefined, () => 0.5);
+  for (const turn of [3, 6]) {
+    while (battle.turn < turn) {
+      const current = battle.turn;
+      battle.remaining = 0;
+      advanceUntil(battle, () => battle.turn > current);
+    }
+    const crate = battle.supplies[0];
+    const robot = battle.active;
+    robot.hp = 80;
+    robot.x = crate.x;
+    robot.y = battle.terrain.surface(crate.x);
+    battle.step();
+    expect(battle.supplies).toHaveLength(1);
+    expect(robot.hp).toBe(80);
+    if (crate.kind === 'ammo') {
+      const before = battle.ammo[robot.team][crate.weapon];
+      advanceUntil(battle, () => battle.supplies.length === 0);
+      expect(battle.ammo[robot.team][crate.weapon]).toBe(before + 1);
+    } else {
+      advanceUntil(battle, () => battle.supplies.length === 0);
+      expect(robot.hp).toBe(100);
+    }
+  }
+});
+
+it('uses the existing movement budget for a directed rocket boost', () => {
+  const battle = new Battle('local');
+  const { x, y } = battle.active;
+  battle.boost();
+  battle.boost();
+  expect(battle.fuel).toBe(MOVE_BUDGET - BOOST_COST);
+  for (let tick = 0; tick < 30; tick++) battle.step();
+  expect(battle.active.x).toBeGreaterThan(x + 25);
+  expect(battle.active.y).toBeLessThan(y - 50);
+});

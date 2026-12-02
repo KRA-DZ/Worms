@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ROBOT_HEIGHT, STEP, launch, predict, type Point } from './ballistics';
+import { ROBOT_HEIGHT, STEP, airPower, launch, predict, type Point } from './ballistics';
 import { Battle, TURN_SECONDS } from './battle';
 import { chooseShot } from './ai';
 import { AI_DIFFICULTIES, ARENAS, ART_ASSETS, TEAMS, WEAPONS, type Arena } from './content';
@@ -38,6 +38,7 @@ export class Field extends Phaser.Scene {
   private robots: Phaser.GameObjects.Image[] = [];
   private health: Phaser.GameObjects.Text[] = [];
   private sparks: Particle[] = [];
+  private pulls: (Point & { life: number })[] = [];
   private trail: Point[] = [];
   private aimTrail: Point[] = [];
   private aimKey = '';
@@ -113,6 +114,7 @@ export class Field extends Phaser.Scene {
     });
     this.trail = [];
     this.sparks = [];
+    this.pulls = [];
     this.aimKey = '';
     this.accumulator = 0;
     this.uiTime = 0;
@@ -123,6 +125,11 @@ export class Field extends Phaser.Scene {
   private pointerAim(pointer: Phaser.Input.Pointer): void {
     if (!this.playerCanAim || !this.battle) return;
     const battle = this.battle;
+    if (battle.weapon === 'air') {
+      battle.setAim({ power: airPower(battle.arena.width, pointer.x) });
+      this.ui.changed(battle);
+      return;
+    }
     const dx = pointer.x - battle.active.x;
     const dy = battle.active.y - 24 - pointer.y;
     if (Math.hypot(dx, dy) < 18) return;
@@ -164,6 +171,15 @@ export class Field extends Phaser.Scene {
   private takeAiTurn(battle: Battle): void {
     const elapsed = TURN_SECONDS - battle.remaining;
     if (elapsed < 0.7) return;
+    const supply = battle.supplies.find(item =>
+      (item.kind === 'ammo' || battle.active.hp < 100) &&
+      Math.abs(item.x - battle.active.x) < Math.min(115, battle.fuel + 20)
+    );
+    if (supply && elapsed < 5) {
+      const dx = supply.x - battle.active.x;
+      battle.moveDirection = Math.abs(dx) < 14 ? 0 : dx < 0 ? -1 : 1;
+      return;
+    }
     const enemy = battle.robots
       .filter(robot => robot.team === 0 && robot.hp > 0)
       .sort((a, b) => Math.abs(a.x - battle.active.x) - Math.abs(b.x - battle.active.x))[0];
@@ -194,12 +210,15 @@ export class Field extends Phaser.Scene {
       } else if (effect.type === 'blast') {
         this.effectsSound.play('blast');
         this.scatter(effect.x, effect.y, WEAPONS[effect.weapon].color, WEAPONS[effect.weapon].radius);
+        if (effect.weapon === 'magnet') this.pulls.push({ x: effect.x, y: effect.y, life: 0.46 });
         if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
           this.cameras.main.shake(170, WEAPONS[effect.weapon].radius / 28000);
         }
-      } else if (effect.type === 'damage') {
-        const label = this.add.text(effect.x, effect.y - 22, String(-effect.value), {
-          fontFamily: 'monospace', fontSize: '23px', fontStyle: 'bold', color: '#fff3d4',
+      } else if (effect.type === 'damage' || effect.type === 'supply') {
+        const supply = effect.type === 'supply';
+        if (supply) this.effectsSound.play('select');
+        const label = this.add.text(effect.x, effect.y - 22, supply ? effect.text : String(-effect.value), {
+          fontFamily: 'monospace', fontSize: supply ? '18px' : '23px', fontStyle: 'bold', color: supply ? '#c1ffe2' : '#fff3d4',
           stroke: '#552e2f', strokeThickness: 6,
         }).setOrigin(0.5).setDepth(6);
         this.tweens.add({ targets: label, y: label.y - 46, alpha: 0, duration: 900, onComplete: () => label.destroy() });
@@ -208,6 +227,8 @@ export class Field extends Phaser.Scene {
   }
 
   private tickParticles(dt: number): void {
+    for (const pulse of this.pulls) pulse.life -= dt;
+    this.pulls = this.pulls.filter(pulse => pulse.life > 0);
     this.sparks = this.sparks.filter(particle => particle.life > 0);
     for (const particle of this.sparks) {
       particle.life -= dt;
@@ -300,18 +321,50 @@ export class Field extends Phaser.Scene {
       }
     });
 
+    for (const mine of battle.mines) {
+      const x = Math.round(mine.x);
+      const y = Math.round(mine.y);
+      const armed = battle.turn >= mine.armsAt;
+      const led = armed && Math.floor(time / 300) % 2 === 0 ? 0xff7c73 : 0xffb76b;
+      graphics.fillStyle(0x231e27).fillRect(x - 11, y - 10, 22, 10);
+      graphics.fillStyle(0xa9826c).fillRect(x - 8, y - 8, 16, 5);
+      graphics.fillStyle(led).fillRect(x - 2, y - 11, 4, 5);
+    }
+    for (const supply of battle.supplies) {
+      const x = Math.round(supply.x);
+      const y = Math.round(supply.y);
+      const color = supply.kind === 'ammo' ? 0xffcc75 : 0x9fe0c6;
+      if (supply.y < battle.terrain.surface(supply.x)) {
+        graphics.lineStyle(2, 0xf2e5d7, 0.8);
+        graphics.lineBetween(x - 17, y - 37, x - 8, y - 20);
+        graphics.lineBetween(x + 17, y - 37, x + 8, y - 20);
+        graphics.fillStyle(color).fillRect(x - 16, y - 45, 32, 8);
+        graphics.fillRect(x - 11, y - 49, 22, 5);
+      }
+      graphics.fillStyle(0x211c23).fillRect(x - 13, y - 22, 26, 22);
+      graphics.fillStyle(color).fillRect(x - 11, y - 20, 22, 17);
+      graphics.fillStyle(0x44332f).fillRect(x - 7, y - 13, 14, 4);
+      if (supply.kind === 'repair') graphics.fillRect(x - 2, y - 18, 4, 14);
+    }
+
     if (this.playerCanAim) {
       const { active, aim, weapon, terrain, wind } = battle;
       const key = [Math.round(active.x / 2), Math.round(active.y / 2), aim.angle, aim.power, aim.direction, weapon, wind, terrain.revision].join(',');
       if (key !== this.aimKey) {
         this.aimKey = key;
         this.aimTrail = [];
-        predict(launch(active, aim, weapon), terrain, battle.robots, wind, this.aimTrail, 49);
+        predict(launch(active, aim, weapon, battle.arena.width), terrain, battle.robots, wind, this.aimTrail, weapon === 'air' ? 180 : 49);
       }
       this.aimTrail.forEach((point, index) => {
-        if (index < 1) return;
-        graphics.fillStyle(0xffefd0, 0.85 - index * 0.049).fillRect(Math.round(point.x), Math.round(point.y), 4, 4);
+        if (index < 1 || point.y < 0) return;
+        const alpha = weapon === 'air' ? 0.72 : 0.85 - index * 0.049;
+        graphics.fillStyle(0xffefd0, alpha).fillRect(Math.round(point.x), Math.round(point.y), 4, 4);
       });
+      const target = this.aimTrail.at(-1);
+      if (weapon === 'air' && target) {
+        graphics.lineStyle(3, WEAPONS.air.color, 0.92).strokeCircle(target.x, target.y, 13);
+        graphics.lineBetween(target.x - 19, target.y, target.x + 19, target.y);
+      }
     }
 
     if (battle.projectile) {
@@ -329,6 +382,11 @@ export class Field extends Phaser.Scene {
     for (const particle of this.sparks) {
       graphics.fillStyle(particle.color, Math.min(1, particle.life / particle.ttl * 1.8))
         .fillRect(Math.round(particle.x), Math.round(particle.y), particle.size, particle.size);
+    }
+    for (const pulse of this.pulls) {
+      const fraction = pulse.life / 0.46;
+      graphics.lineStyle(3, WEAPONS.magnet.color, fraction)
+        .strokeCircle(pulse.x, pulse.y, Math.max(12, fraction * WEAPONS.magnet.radius));
     }
   }
 }

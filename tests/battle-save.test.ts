@@ -27,7 +27,7 @@ it('restores a shot in flight, damage, ammunition and the exact destroyed terrai
   const restored = new MatchSlot(storage).read(() => 0.5)!;
   expect(restored.checkpoint()).toEqual(original.checkpoint());
   expect(restored.terrain.cells).toEqual(original.terrain.cells);
-  expect(restored.ammo[0]).toEqual({ bolt: Infinity, slag: 1, hammer: 1 });
+  expect(restored.ammo[0]).toEqual({ bolt: Infinity, slag: 1, hammer: 1, magnet: 1, mine: 1, air: 1 });
 
   for (let tick = 0; tick < 800; tick++) {
     original.step();
@@ -36,6 +36,27 @@ it('restores a shot in flight, damage, ammunition and the exact destroyed terrai
   expect(restored.activeId).toBe(2);
   expect(restored.checkpoint()).toEqual(original.checkpoint());
   expect(restored.terrain.cells).toEqual(original.terrain.cells);
+});
+
+it('keeps new field items and supply ammunition, and reads saves from the previous release', () => {
+  const storage = memoryStorage();
+  const battle = new Battle('local', SHIPYARD);
+  const checkpoint = battle.checkpoint()!;
+  storage.setItem(MATCH_KEY, JSON.stringify({
+    ...checkpoint,
+    ammo: [{ slag: 2, hammer: 0 }, { slag: 1, hammer: 1 }],
+    mines: undefined,
+    supplies: undefined,
+  }));
+  const slot = new MatchSlot(storage);
+  const restored = slot.read()!;
+  expect(restored.ammo[0]).toEqual({ bolt: Infinity, slag: 2, hammer: 0, magnet: 1, mine: 1, air: 1 });
+  expect(restored.mines).toEqual([]);
+  restored.mines.push({ x: 490, y: 352, armsAt: 2 });
+  restored.supplies.push({ x: 410, y: 123, kind: 'ammo', weapon: 'air' });
+  restored.ammo[1].air = 2;
+  expect(slot.save(restored)).toBe('written');
+  expect(slot.read()?.checkpoint()).toEqual(restored.checkpoint());
 });
 
 it('rejects broken and unsupported checkpoints without blocking a new battle', () => {

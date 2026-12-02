@@ -1,12 +1,14 @@
-import { damageAt, launch, predict, type Aim } from './ballistics';
+import { airPower, damageAt, launch, predict, type Aim } from './ballistics';
 import type { Battle } from './battle';
 import { AI_DIFFICULTIES, WEAPON_IDS, type Direction, type WeaponId } from './content';
+import { MINE_TRIGGER } from './arena-items';
 
 interface Choice {
   aim: Aim;
   weapon: WeaponId;
   score: number;
 }
+const scarcity: Record<WeaponId, number> = { bolt: 0, slag: 10, hammer: 17, magnet: 7, mine: 9, air: 23 };
 
 export function chooseShot(battle: Battle): Choice {
   const shooter = battle.active;
@@ -16,14 +18,17 @@ export function chooseShot(battle: Battle): Choice {
   const directions = new Set<Direction>(enemies.map(robot => robot.x < shooter.x ? -1 : 1));
 
   function evaluate(aim: Aim, weapon: WeaponId): void {
-    const shot = launch(shooter, aim, weapon);
+    const shot = launch(shooter, aim, weapon, battle.arena.width);
     const outcome = predict(shot, battle.terrain, battle.robots, battle.wind);
     if (outcome !== 'impact') return;
     const distance = Math.min(...enemies.map(robot => Math.hypot(robot.x - shot.x, robot.y - 18 - shot.y)));
-    let score = -distance * 0.18 - (weapon === 'hammer' ? 17 : weapon === 'slag' ? 10 : 0);
+    const ground = weapon === 'mine' ? battle.terrain.surface(shot.x) : shot.y;
+    const impact = { x: shot.x, y: weapon === 'mine' ? ground - 7 : ground };
+    let score = -distance * 0.18 - scarcity[weapon];
     for (const robot of battle.robots) {
       if (robot.hp <= 0) continue;
-      const damage = Math.min(robot.hp, damageAt(shot, robot, weapon));
+      const mineReach = weapon !== 'mine' || (Math.abs(robot.x - shot.x) <= MINE_TRIGGER && Math.abs(ground - robot.y) < 22);
+      const damage = mineReach ? Math.min(robot.hp, damageAt(impact, robot, weapon)) : 0;
       score += robot.team === shooter.team ? -damage * 1.75 : damage + (damage >= robot.hp ? 24 : 0);
     }
     if (score > best.score) best = { aim, weapon, score };
@@ -31,15 +36,24 @@ export function chooseShot(battle: Battle): Choice {
 
   for (const direction of directions) {
     for (const weapon of WEAPON_IDS) {
-      if (battle.ammo[shooter.team][weapon] === 0) continue;
+      if (weapon === 'air' || battle.ammo[shooter.team][weapon] === 0) continue;
       for (let angle = 12; angle <= 82; angle += difficulty.angleStep) {
         for (let power = 35; power <= 100; power += difficulty.powerStep) evaluate({ angle, power, direction }, weapon);
       }
     }
   }
+  if (battle.ammo[shooter.team].air > 0) {
+    for (const enemy of enemies) {
+      for (const offset of [-26, 0, 26]) {
+        const power = Math.max(10, Math.min(100, airPower(battle.arena.width, enemy.x + offset)));
+        evaluate({ angle: 45, power, direction: enemy.x < shooter.x ? -1 : 1 }, 'air');
+      }
+    }
+  }
   if (battle.difficulty === 'easy') return best;
   const coarse = best;
-  for (let angle = Math.max(5, coarse.aim.angle - 4); angle <= Math.min(87, coarse.aim.angle + 4); angle += 2) {
+  const angleRange = coarse.weapon === 'air' ? 0 : 4;
+  for (let angle = Math.max(5, coarse.aim.angle - angleRange); angle <= Math.min(87, coarse.aim.angle + angleRange); angle += 2) {
     for (let power = Math.max(10, coarse.aim.power - 5); power <= Math.min(100, coarse.aim.power + 5); power += 2) {
       evaluate({ angle, power, direction: coarse.aim.direction }, coarse.weapon);
     }
