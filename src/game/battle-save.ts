@@ -1,0 +1,100 @@
+import { Battle, MAX_TURNS, MOVE_BUDGET, TURN_SECONDS, type BattleCheckpoint } from './battle';
+import { AI_DIFFICULTIES, ARENAS, WEAPONS, WEAPON_IDS, type Arena } from './content';
+
+export const MATCH_KEY = 'last-bolt.match.v1';
+
+type MatchStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+type WriteResult = 'written' | 'superseded' | 'unavailable';
+
+function bounded(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
+
+function integer(value: unknown, min: number, max: number): boolean {
+  return bounded(value, min, max) && Number.isInteger(value);
+}
+
+function direction(value: unknown): boolean {
+  return value === -1 || value === 1;
+}
+
+function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
+  const count = arena.spawn[0].length + arena.spawn[1].length;
+  const { phase, projectile, robots, activeId, activeTeam, aim, ammo, lastRobot, craters } = checkpoint;
+
+  if (checkpoint.mode !== 'ai' && checkpoint.mode !== 'local') return false;
+  if (!Object.hasOwn(AI_DIFFICULTIES, checkpoint.difficulty)) return false;
+  if (phase !== 'aim' && phase !== 'projectile' && phase !== 'settling') return false;
+  if (activeTeam !== 0 && activeTeam !== 1) return false;
+  if (!integer(activeId, 0, count - 1) || !integer(checkpoint.turn, 1, MAX_TURNS)) return false;
+
+  if (!Array.isArray(robots) || robots.length !== count || !robots.every((robot, index) =>
+    robot?.id === index && robot.team === (index < arena.spawn[0].length ? 0 : 1) &&
+    bounded(robot.x, 0, arena.width) && bounded(robot.y, -200, arena.height + 35) &&
+    bounded(robot.vx, -1000, 1000) && bounded(robot.vy, -1000, 1000) &&
+    integer(robot.hp, 0, 100) && direction(robot.facing)
+  ) || robots[activeId].team !== activeTeam) return false;
+
+  if (!Array.isArray(ammo) || ammo.length !== 2 || !ammo.every(item =>
+    integer(item?.slag, 0, WEAPONS.slag.charges) && integer(item?.hammer, 0, WEAPONS.hammer.charges)
+  )) return false;
+
+  if (!Array.isArray(lastRobot) || lastRobot.length !== 2 || !lastRobot.every((value, team) =>
+    integer(value, -1, arena.spawn[team].length - 1)
+  )) return false;
+
+  if (!Array.isArray(craters) || craters.length > MAX_TURNS || !craters.every(crater =>
+    Array.isArray(crater) && crater.length === 3 && bounded(crater[0], -72, arena.width + 72) &&
+    bounded(crater[1], -1000, arena.height + 28) && bounded(crater[2], 1, 100)
+  )) return false;
+
+  if (!bounded(aim?.angle, 5, 87) || !bounded(aim?.power, 10, 100) || !direction(aim.direction)) return false;
+  if (!WEAPON_IDS.includes(checkpoint.weapon) || !bounded(checkpoint.wind, -46, 46)) return false;
+  if (!bounded(checkpoint.remaining, 0, TURN_SECONDS) || !bounded(checkpoint.fuel, 0, MOVE_BUDGET)) return false;
+  if (!bounded(checkpoint.settledFor, 0, 0.53) || !bounded(checkpoint.settlingTime, 0, 2.61)) return false;
+  if (typeof checkpoint.status !== 'string' || checkpoint.status.length > 50) return false;
+  if (phase !== 'projectile') return projectile === null;
+  return !!projectile && projectile.shooter === activeId && projectile.weapon === checkpoint.weapon &&
+    typeof projectile.bounced === 'boolean' && bounded(projectile.age, 0, WEAPONS[projectile.weapon].fuse) &&
+    bounded(projectile.x, -72, arena.width + 72) && bounded(projectile.y, -1000, arena.height + 28) &&
+    bounded(projectile.vx, -1000, 1000) && bounded(projectile.vy, -1000, 3000);
+}
+
+export class MatchSlot {
+  private raw: string | null = null;
+
+  constructor(private readonly storage: MatchStorage) {}
+
+  read(random = Math.random): Battle | null {
+    try {
+      this.raw = this.storage.getItem(MATCH_KEY);
+      const checkpoint = JSON.parse(this.raw ?? 'null') as BattleCheckpoint | null;
+      if (checkpoint?.version !== 1) return null;
+      const arena = ARENAS.find(candidate => candidate.id === checkpoint.arenaId);
+      return arena && validCheckpoint(checkpoint, arena) ? Battle.resume(checkpoint, arena, random) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  save(battle: Battle): WriteResult {
+    const checkpoint = battle.checkpoint();
+    return checkpoint ? this.write(JSON.stringify(checkpoint)) : 'unavailable';
+  }
+
+  clear(): WriteResult {
+    return this.write(null);
+  }
+
+  private write(raw: string | null): WriteResult {
+    try {
+      if (this.storage.getItem(MATCH_KEY) !== this.raw) return 'superseded';
+      if (raw === null) this.storage.removeItem(MATCH_KEY);
+      else this.storage.setItem(MATCH_KEY, raw);
+      this.raw = raw;
+      return 'written';
+    } catch {
+      return 'unavailable';
+    }
+  }
+}

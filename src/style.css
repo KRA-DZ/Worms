@@ -138,9 +138,11 @@ button, select { -webkit-tap-highlight-color: transparent; }
   position: relative;
   aspect-ratio: 16 / 9;
   width: 100%;
-  background: center / cover no-repeat url('/assets/yard.webp') #714646;
+  background: center / cover no-repeat var(--arena-background, url('/assets/yard.webp')) var(--arena-air, #714646);
   overflow: hidden;
 }
+.stage:has(.menu:not([hidden])) { min-height: 380px; }
+.stage:has(#menu:not([hidden]) #resume-match:not([hidden])) { min-height: 432px; }
 #game { position: absolute; inset: 0; }
 #game canvas { display: block; image-rendering: pixelated; touch-action: none; }
 .loading {
@@ -157,7 +159,7 @@ button, select { -webkit-tap-highlight-color: transparent; }
   inset: 0;
   display: flex;
   align-items: center;
-  padding: clamp(18px, 5vw, 80px);
+  padding: clamp(16px, 3vw, 46px) clamp(18px, 5vw, 80px);
   background: linear-gradient(90deg, #1d171bfa 0%, #211820d9 26%, #26191e4f 62%, #241a2208 92%),
     linear-gradient(0deg, #20191e82, transparent 43%);
 }
@@ -190,6 +192,13 @@ button, select { -webkit-tap-highlight-color: transparent; }
   font-size: clamp(0.98rem, 1.65vw, 1.19rem);
 }
 .menu-actions { display: grid; gap: 9px; max-width: 285px; }
+.menu-actions:has(#resume-match:not([hidden])) #play-ai {
+  background: #30272cf2;
+  border-color: #856258;
+  color: var(--text);
+  box-shadow: none;
+}
+.menu-actions:has(#resume-match:not([hidden])) #play-ai:hover { background: #453337; }
 .button {
   padding: 11px 16px;
   min-height: 44px;
@@ -214,8 +223,9 @@ button, select { -webkit-tap-highlight-color: transparent; }
 .triangle { display: inline-block; width: 10px; height: 11px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 .triangle.left { transform: scaleX(-1); }
 .menu-actions .button { text-align: left; }
-.arena-picker { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
-select { padding: 7px 9px; background: #252228; color: var(--text); border: 1px solid var(--line); border-radius: 4px; }
+.match-setup { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 8px; max-width: 285px; margin-bottom: 13px; }
+.match-setup label { display: grid; min-width: 0; gap: 4px; color: #e2d3cb; font-size: 0.86rem; font-weight: 750; }
+.match-setup select { min-width: 0; padding: 8px 7px; background: #292329; color: var(--text); border: 1px solid #79625d; border-radius: 4px; }
 
 .turn-caption {
   position: absolute;
@@ -405,11 +415,11 @@ input[type='range'] { width: 100%; height: 23px; margin: 0; accent-color: var(--
   .clock { width: 31px; font-size: 0.93rem; }
   .map-label { gap: 5px; }
   .map-mark { flex-basis: 11px; height: 9px; }
-  .stage:has(.menu:not([hidden])) { min-height: 332px; }
   .menu { background: linear-gradient(90deg, #21181cf0, #241a2180 65%, #241a2124); }
   .menu::after { width: 36%; right: 5%; bottom: 23%; }
   .menu h1 { font-size: clamp(2.5rem, 9.6vw, 4rem); }
   .menu p { margin: 12px 0 15px; }
+  .match-setup select { min-height: 44px; font-size: 1rem; }
   .menu-actions { max-width: 238px; }
   .menu-actions .button { font-size: 0.88rem; padding: 8px 9px; }
   .landing-footer { padding-inline: 8px; font-size: 0.8rem; }

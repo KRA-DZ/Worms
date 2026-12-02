@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
-import { MOVE_BUDGET, type Battle, type Mode } from './game/battle';
-import { ARENAS, TEAMS, WEAPONS, WEAPON_IDS, type Direction, type WeaponId } from './game/content';
+import { Battle, MOVE_BUDGET, type Mode } from './game/battle';
+import { MATCH_KEY, MatchSlot } from './game/battle-save';
+import { AI_DIFFICULTIES, ARENAS, ART_ASSETS, TEAMS, WEAPONS, WEAPON_IDS, type Arena, type Difficulty, type Direction, type WeaponId } from './game/content';
 import { Field } from './game/field';
 import {
   AD_REWARD, CASE_PRICE, DUPLICATE_REFUND, FIGHT_REWARD, PROFILE_KEY, RARITIES, SKINS,
@@ -22,19 +23,31 @@ const dialogClose = byId<HTMLButtonElement>('dialog-close');
 const turnCaption = byId('turn-caption');
 const controls = byId('battle-controls');
 const arenaSelect = byId<HTMLSelectElement>('arena-select');
+const difficultySelect = byId<HTMLSelectElement>('difficulty-select');
+const resumeButton = byId<HTMLButtonElement>('resume-match');
 const angle = byId<HTMLInputElement>('angle');
 const power = byId<HTMLInputElement>('power');
 const fire = byId<HTMLButtonElement>('fire');
 
 const profile = readProfile({ getItem: key => localStorage.getItem(key) });
+const matchSlot = new MatchSlot({
+  getItem: key => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value),
+  removeItem: key => localStorage.removeItem(key),
+});
 const sound = new Sound();
+const firstArena = ARENAS[0];
+let savedBattle: Battle | null = null;
+let checkpointAt = -Infinity;
+let checkpointPhase = '';
+let saveInterrupted = false;
 let platform: Awaited<ReturnType<typeof connectYandex>> = null;
 let gameReady = false;
 let gameplayMarked = false;
 let externalPause = false;
 let adPending = false;
 let noticeTimer = 0;
-type Modal = 'pause' | 'help' | 'handoff' | 'result' | 'collection' | null;
+type Modal = 'pause' | 'help' | 'handoff' | 'result' | 'collection' | 'replace' | null;
 let modal: Modal = null;
 
 const weaponButtons = Object.fromEntries(WEAPON_IDS.map((id, index) => {
@@ -50,9 +63,9 @@ const weaponButtons = Object.fromEntries(WEAPON_IDS.map((id, index) => {
 })) as Record<WeaponId, HTMLButtonElement>;
 const movementButtons = ['move-left', 'jump', 'move-right', 'flip'].map(id => byId<HTMLButtonElement>(id));
 
-ARENAS.forEach((arena, index) => arenaSelect.add(new Option(arena.name, String(index))));
-byId('arena-picker').hidden = ARENAS.length < 2;
-arenaSelect.addEventListener('change', () => byId('arena-name').textContent = ARENAS[arenaSelect.selectedIndex].name);
+ARENAS.forEach(arena => arenaSelect.add(new Option(arena.name, arena.id)));
+Object.entries(AI_DIFFICULTIES).forEach(([id, difficulty]) => difficultySelect.add(new Option(difficulty.name, id)));
+difficultySelect.value = 'normal';
 
 const field = new Field({
   ready() {
@@ -60,19 +73,15 @@ const field = new Field({
     byId('loading').hidden = true;
     menu.hidden = false;
     updateProfile();
+    refreshSaveMenu();
     platform?.features?.LoadingAPI?.ready();
   },
   changed: updateBattle,
-  startedTurn(battle) {
-    if (battle.mode !== 'local') return;
-    const team = TEAMS[battle.activeTeam];
-    showDialog('handoff', `Ход команды «${team.name}»`, `
-      <p>Передай управление игроку этой команды. Таймер начнётся после подтверждения.</p>
-      <button class="button primary wide" data-action="close" type="button">Начать ход</button>`);
-  },
+  startedTurn: handoff,
   finished(battle) {
+    const cleared = matchSlot.clear();
     let reward = 0;
-    if (battle.mode === 'ai') {
+    if (battle.mode === 'ai' && cleared !== 'superseded') {
       reward = battle.winner === 'draw' ? FIGHT_REWARD.draw : battle.winner === 0 ? FIGHT_REWARD.win : FIGHT_REWARD.loss;
       profile.credits += reward;
       saveProfile();
@@ -88,7 +97,6 @@ const field = new Field({
   },
 }, sound);
 
-const firstArena = ARENAS[0];
 new Phaser.Game({
   type: Phaser.CANVAS,
   parent: 'game',
@@ -160,27 +168,95 @@ function saveProfile(): void {
   updateProfile();
 }
 
-function start(mode: Mode): void {
+function selectedArena(): Arena {
+  return ARENAS.find(arena => arena.id === arenaSelect.value) ?? firstArena;
+}
+
+function showArena(arena: Arena): void {
+  byId('arena-name').textContent = arena.name;
+  const stage = byId('game').parentElement!;
+  stage.style.aspectRatio = `${arena.width} / ${arena.height}`;
+  stage.style.setProperty('--arena-background', `url("${import.meta.env.BASE_URL}assets/${ART_ASSETS[arena.background]}")`);
+  stage.style.setProperty('--arena-air', arena.palette.air);
+}
+
+function refreshSaveMenu(): void {
+  savedBattle = matchSlot.read();
+  resumeButton.hidden = !savedBattle;
+  resumeButton.title = savedBattle ? `${savedBattle.arena.name} · Ход ${savedBattle.turn}` : '';
+}
+
+function checkpoint(battle: Battle, force = false): void {
+  if (battle.phase === 'finished' || saveInterrupted) return;
+  const time = performance.now();
+  const phase = `${battle.turn}:${battle.phase}`;
+  if (!force && phase === checkpointPhase && time - checkpointAt < 1000) return;
+  const result = matchSlot.save(battle);
+  checkpointAt = time;
+  checkpointPhase = phase;
+  if (result !== 'written') {
+    saveInterrupted = true;
+    notify(result === 'superseded' ? 'Сохранение обновилось в другой вкладке.' : 'Сохранение боя недоступно в этом браузере.');
+  }
+}
+
+function handoff(battle: Battle): void {
+  if (battle.mode !== 'local') return;
+  const team = TEAMS[battle.activeTeam];
+  showDialog('handoff', `Ход команды «${team.name}»`, `
+    <p>Передай управление игроку этой команды. Таймер начнётся после подтверждения.</p>
+    <button class="button primary wide" data-action="close" type="button">Начать ход</button>`);
+}
+
+function startNew(mode: Mode): void {
+  const difficulty = mode === 'ai' ? difficultySelect.value as Difficulty : 'normal';
+  enterBattle(new Battle(mode, selectedArena(), Math.random, difficulty));
+}
+
+function requestNew(mode: Mode): void {
   if (!gameReady) return;
+  refreshSaveMenu();
+  if (!savedBattle) {
+    startNew(mode);
+    return;
+  }
+  showDialog('replace', 'Начать новый бой?', `
+    <p>Новый бой займёт место текущего сохранения.</p>
+    <div class="dialog-actions">
+      <button class="button secondary" data-action="close" type="button">Отмена</button>
+      <button class="button primary" data-action="new-${mode}" type="button">Начать новый бой</button>
+    </div>`);
+}
+
+function enterBattle(battle: Battle, resume = false): void {
   closeDialog();
   sound.unlock();
-  const arena = ARENAS[arenaSelect.selectedIndex] ?? firstArena;
-  byId('arena-name').textContent = arena.name;
-  byId('game').parentElement!.style.aspectRatio = `${arena.width} / ${arena.height}`;
+  saveInterrupted = false;
+  checkpointAt = -Infinity;
+  checkpointPhase = '';
+  arenaSelect.value = battle.arena.id;
+  if (battle.mode === 'ai') difficultySelect.value = battle.difficulty;
+  showArena(battle.arena);
   menu.hidden = true;
   byId('landing-footer').hidden = true;
   controls.hidden = false;
   byId('score').hidden = false;
   turnCaption.hidden = false;
   byId('pause-button').hidden = false;
-  byId('match-mode').textContent = mode === 'ai' ? 'Против ИИ' : 'Локальный бой';
-  byId('steel-name').textContent = mode === 'ai' ? 'Стальные · ИИ' : TEAMS[1].name;
-  field.start(mode, arena);
+  byId('match-mode').textContent = battle.mode === 'ai'
+    ? `ИИ · ${AI_DIFFICULTIES[battle.difficulty].name.toLowerCase()}` : 'Локальный бой';
+  byId('steel-name').textContent = battle.mode === 'ai' ? 'Стальные · ИИ' : TEAMS[1].name;
+  field.start(battle);
+  if (resume && battle.phase === 'aim') handoff(battle);
   syncPause();
 }
 
 function goHome(): void {
-  field.menu();
+  if (field.battle) checkpoint(field.battle, true);
+  const arena = selectedArena();
+  field.menu(arena);
+  showArena(arena);
+  refreshSaveMenu();
   closeDialog();
   menu.hidden = false;
   byId('landing-footer').hidden = false;
@@ -190,10 +266,11 @@ function goHome(): void {
   byId('pause-button').hidden = true;
   byId('match-mode').textContent = '';
   syncPause();
-  byId('play-ai').focus();
+  (savedBattle ? resumeButton : byId('play-ai')).focus();
 }
 
 function updateBattle(battle: Battle): void {
+  checkpoint(battle);
   const enabled = field.playerCanAim;
   const team = TEAMS[battle.activeTeam];
   const ai = battle.mode === 'ai' && battle.activeTeam === 1;
@@ -257,7 +334,7 @@ function pause(): void {
   if (!field.battle || field.battle.winner !== null || modal) return;
   showDialog('pause', 'Пауза', `<div class="dialog-actions">
     <button class="button primary" data-action="close" type="button">Продолжить</button>
-    <button class="button secondary" data-action="home" type="button">В меню</button></div>`);
+    <button class="button secondary" data-action="home" type="button">Сохранить и выйти</button></div>`);
 }
 
 function renderCollection(message = ''): void {
@@ -329,8 +406,17 @@ async function startRewardAd(): Promise<void> {
   if (modal === 'collection') renderCollection(earned ? `Награда за просмотр: +${AD_REWARD} ◆` : 'Просмотр не засчитан. Попробуй позже.');
 }
 
-byId('play-ai').addEventListener('click', () => start('ai'));
-byId('play-local').addEventListener('click', () => start('local'));
+arenaSelect.addEventListener('change', () => {
+  const arena = selectedArena();
+  showArena(arena);
+  if (gameReady) field.menu(arena);
+});
+resumeButton.addEventListener('click', () => {
+  refreshSaveMenu();
+  if (savedBattle) enterBattle(savedBattle, true);
+});
+byId('play-ai').addEventListener('click', () => requestNew('ai'));
+byId('play-local').addEventListener('click', () => requestNew('local'));
 byId('pause-button').addEventListener('click', pause);
 byId('help-button').addEventListener('click', help);
 byId('footer-help').addEventListener('click', help);
@@ -354,7 +440,9 @@ dialog.addEventListener('click', event => {
   switch (button.dataset.action) {
     case 'close': closeDialog(); break;
     case 'home': goHome(); break;
-    case 'rematch': if (field.battle) start(field.battle.mode); break;
+    case 'rematch': if (field.battle) startNew(field.battle.mode); break;
+    case 'new-ai': startNew('ai'); break;
+    case 'new-local': startNew('local'); break;
     case 'case': {
       const result = openCase(profile);
       if (!result) return;
@@ -447,5 +535,14 @@ window.addEventListener('keyup', event => {
       (event.code === 'KeyD' && field.battle?.moveDirection === 1)) move(0);
 });
 window.addEventListener('blur', () => move(0));
-document.addEventListener('visibilitychange', syncPause);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && field.battle) checkpoint(field.battle, true);
+  syncPause();
+});
+window.addEventListener('pagehide', () => {
+  if (field.battle) checkpoint(field.battle, true);
+});
+window.addEventListener('storage', event => {
+  if (event.key === MATCH_KEY && !field.battle && modal !== 'replace') refreshSaveMenu();
+});
 byId('game').addEventListener('contextmenu', event => event.preventDefault());

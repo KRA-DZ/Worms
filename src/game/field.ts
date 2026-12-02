@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
 import { ROBOT_HEIGHT, STEP, launch, predict, type Point } from './ballistics';
-import { Battle, TURN_SECONDS, type Mode } from './battle';
+import { Battle, TURN_SECONDS } from './battle';
 import { chooseShot } from './ai';
-import { ARENAS, ART_ASSETS, TEAMS, WEAPONS, type Arena } from './content';
+import { AI_DIFFICULTIES, ARENAS, ART_ASSETS, TEAMS, WEAPONS, type Arena } from './content';
 import { paintTerrain } from './paint-terrain';
 import type { Skin } from './profile';
 import type { Sound } from './sound';
@@ -44,7 +44,6 @@ export class Field extends Phaser.Scene {
   private drawnRevision = -1;
   private accumulator = 0;
   private uiTime = 0;
-  private aiMoved = false;
 
   constructor(private readonly ui: FieldUi, private readonly effectsSound: Sound) {
     super('arena');
@@ -70,17 +69,17 @@ export class Field extends Phaser.Scene {
     this.ui.ready();
   }
 
-  start(mode: Mode, arena: Arena): void {
-    this.battle = new Battle(mode, arena);
+  start(battle: Battle): void {
+    this.battle = battle;
     this.paused = false;
-    this.selectArena(this.battle);
-    this.ui.changed(this.battle);
+    this.selectArena(battle);
+    this.ui.changed(battle);
   }
 
-  menu(): void {
+  menu(arena: Arena): void {
     this.battle = null;
     this.paused = false;
-    this.selectArena(new Battle('local', this.displayBattle.arena));
+    this.selectArena(new Battle('local', arena));
   }
 
   get playerCanAim(): boolean {
@@ -101,6 +100,7 @@ export class Field extends Phaser.Scene {
     }
     this.robots.forEach(sprite => sprite.destroy());
     this.health.forEach(text => text.destroy());
+    this.health = [];
     this.robots = battle.robots.map((robot, index) => {
       const sprite = this.add.image(0, 0, TEAMS[robot.team].sprite).setOrigin(0.5, 1).setDepth(2);
       sprite.setScale((ROBOT_HEIGHT + 5) / sprite.height);
@@ -116,7 +116,6 @@ export class Field extends Phaser.Scene {
     this.aimKey = '';
     this.accumulator = 0;
     this.uiTime = 0;
-    this.aiMoved = false;
     this.drawnRevision = -1;
     this.draw(0);
   }
@@ -149,7 +148,6 @@ export class Field extends Phaser.Scene {
       }
       this.playEffects(battle);
       if (battle.turn !== previousTurn) {
-        this.aiMoved = false;
         this.ui.startedTurn(battle);
       }
       if (battle.winner !== null) this.ui.finished(battle);
@@ -170,18 +168,18 @@ export class Field extends Phaser.Scene {
       .filter(robot => robot.team === 0 && robot.hp > 0)
       .sort((a, b) => Math.abs(a.x - battle.active.x) - Math.abs(b.x - battle.active.x))[0];
 
-    if (!this.aiMoved && elapsed < 1.18 && enemy && Math.abs(enemy.x - battle.active.x) > 540) {
+    if (elapsed < 1.18 && enemy && Math.abs(enemy.x - battle.active.x) > 540) {
       battle.moveDirection = enemy.x < battle.active.x ? -1 : 1;
     }
     if (elapsed < 1.38) return;
-    this.aiMoved = true;
     battle.moveDirection = 0;
     const choice = chooseShot(battle);
+    const difficulty = AI_DIFFICULTIES[battle.difficulty];
     battle.select(choice.weapon);
     battle.setAim({
       ...choice.aim,
-      angle: choice.aim.angle + (Math.random() - 0.5) * 3,
-      power: choice.aim.power + (Math.random() - 0.5) * 3,
+      angle: choice.aim.angle + (Math.random() - 0.5) * difficulty.angleError,
+      power: choice.aim.power + (Math.random() - 0.5) * difficulty.powerError,
     });
     battle.fire();
   }

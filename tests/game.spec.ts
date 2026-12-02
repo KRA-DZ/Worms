@@ -12,11 +12,41 @@ test('local match starts, changes weapons, fires and hands over control', async 
   await expect(page.getByRole('button', { name: /Шлакобомба/ })).toHaveAttribute('aria-pressed', 'true');
   await press(page.getByRole('button', { name: /Огонь/ }));
   await expect(page.getByRole('heading', { name: 'Ход команды «Стальные»' })).toBeVisible();
+  await page.reload();
+  await press(page.getByRole('button', { name: 'Продолжить бой' }));
+  await expect(page.getByRole('heading', { name: 'Ход команды «Стальные»' })).toBeVisible();
   await press(page.getByRole('button', { name: 'Начать ход' }));
   await expect(page.locator('#turn-label')).toHaveText('Ход 2 · Стальные');
   await expect(page.getByRole('button', { name: /Огонь/ })).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   expect(errors).toEqual([]);
+});
+
+test('shipyard and AI difficulty survive reload and an abandoned replacement prompt', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.getByRole('heading', { name: 'БОЙ ЗА СВАЛКУ' })).toBeVisible();
+  await page.getByLabel('Арена', { exact: true }).selectOption({ label: 'Старая верфь' });
+  await expect(page.locator('#arena-name')).toHaveText('Старая верфь');
+  await page.getByLabel('Сложность ИИ').selectOption({ label: 'Сложная' });
+  await page.getByRole('button', { name: 'Играть против ИИ' }).click();
+  const aim = page.getByRole('slider', { name: 'Угол выстрела' });
+  await aim.evaluate((slider: HTMLInputElement) => {
+    slider.value = '59';
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(page.locator('#angle-value')).toHaveText('59°');
+  await page.reload();
+  await page.getByRole('button', { name: 'Продолжить бой' }).click();
+  await expect(page.locator('#arena-name')).toHaveText('Старая верфь');
+  await expect(page.locator('#match-mode')).toHaveText('ИИ · сложная');
+  await expect(page.locator('#angle-value')).toHaveText('59°');
+
+  await page.getByRole('button', { name: 'Пауза' }).click();
+  await page.getByRole('button', { name: 'Сохранить и выйти' }).click();
+  await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();
+  await expect(page.getByRole('heading', { name: 'Начать новый бой?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Отмена' }).click();
+  await expect(page.getByRole('button', { name: 'Продолжить бой' })).toBeVisible();
 });
 
 test('a credited rewarded video updates the saved balance through the SDK', async ({ page }) => {

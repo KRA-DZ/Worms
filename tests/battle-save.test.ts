@@ -1,0 +1,69 @@
+import { expect, it } from 'vitest';
+import { Battle } from '../src/game/battle';
+import { MATCH_KEY, MatchSlot } from '../src/game/battle-save';
+import { SHIPYARD } from '../src/game/content';
+
+function memoryStorage() {
+  const values = new Map<string, string>();
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  };
+}
+
+it('restores a shot in flight, damage, ammunition and the exact destroyed terrain', () => {
+  const storage = memoryStorage();
+  const original = new Battle('ai', SHIPYARD, () => 0.5, 'hard');
+  original.terrain.carve(544, 350, 47);
+  original.robots[3].hp = 71;
+  original.select('slag');
+  original.setAim({ angle: 45, power: 80 });
+  original.fire();
+  for (let tick = 0; tick < 40; tick++) original.step();
+  expect(original.phase).toBe('projectile');
+  expect(new MatchSlot(storage).save(original)).toBe('written');
+
+  const restored = new MatchSlot(storage).read(() => 0.5)!;
+  expect(restored.checkpoint()).toEqual(original.checkpoint());
+  expect(restored.terrain.cells).toEqual(original.terrain.cells);
+  expect(restored.ammo[0]).toEqual({ bolt: Infinity, slag: 1, hammer: 1 });
+
+  for (let tick = 0; tick < 800; tick++) {
+    original.step();
+    restored.step();
+  }
+  expect(restored.activeId).toBe(2);
+  expect(restored.checkpoint()).toEqual(original.checkpoint());
+  expect(restored.terrain.cells).toEqual(original.terrain.cells);
+});
+
+it('rejects broken and unsupported checkpoints without blocking a new battle', () => {
+  const storage = memoryStorage();
+  const original = new Battle('local');
+  const slot = new MatchSlot(storage);
+  storage.setItem(MATCH_KEY, '{');
+  expect(slot.read()).toBeNull();
+  storage.setItem(MATCH_KEY, JSON.stringify({ ...original.checkpoint(), activeId: 99 }));
+  expect(slot.read()).toBeNull();
+  storage.setItem(MATCH_KEY, JSON.stringify({ ...original.checkpoint(), version: 2 }));
+  expect(slot.read()).toBeNull();
+  expect(slot.save(original)).toBe('written');
+  expect(slot.read()?.turn).toBe(1);
+});
+
+it('protects a newer checkpoint when a stale tab writes or ends a battle', () => {
+  const storage = memoryStorage();
+  const oldTab = new MatchSlot(storage);
+  const newTab = new MatchSlot(storage);
+  const first = new Battle('local');
+  expect(oldTab.save(first)).toBe('written');
+  const resumed = newTab.read()!;
+  resumed.step();
+  expect(newTab.save(resumed)).toBe('written');
+  expect(oldTab.save(first)).toBe('superseded');
+  expect(oldTab.clear()).toBe('superseded');
+  expect(new MatchSlot(storage).read()?.checkpoint()).toEqual(resumed.checkpoint());
+  expect(newTab.clear()).toBe('written');
+  expect(new MatchSlot(storage).read()).toBeNull();
+});

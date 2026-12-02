@@ -1,9 +1,12 @@
 import type { Arena } from './content';
 
+export type Crater = readonly [x: number, y: number, radius: number];
+
 export class Terrain {
   readonly columns: number;
   readonly rows: number;
   readonly cells: Uint8Array;
+  readonly craters: Crater[] = [];
   revision = 0;
 
   constructor(readonly arena: Arena) {
@@ -43,6 +46,7 @@ export class Terrain {
   }
 
   carve(x: number, y: number, radius: number): void {
+    this.craters.push([x, y, radius]);
     const size = this.arena.cellSize;
     const firstColumn = Math.max(0, Math.floor((x - radius) / size));
     const lastColumn = Math.min(this.columns - 1, Math.floor((x + radius) / size));

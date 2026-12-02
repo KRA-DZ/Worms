@@ -1,10 +1,10 @@
-import { SCRAP_YARD, WEAPONS, type Arena, type Direction, type Team, type WeaponId } from './content';
+import { SCRAP_YARD, WEAPONS, type Arena, type Difficulty, type Direction, type Team, type WeaponId } from './content';
 import { STEP, ROBOT_HEIGHT, advanceShot, damageAt, launch, type Aim, type Point, type Shot } from './ballistics';
-import { Terrain } from './terrain';
+import { Terrain, type Crater } from './terrain';
 
 export const TURN_SECONDS = 28;
 export const MOVE_BUDGET = 170;
-const MAX_TURNS = 26;
+export const MAX_TURNS = 26;
 const BODY_HALF_WIDTH = 9;
 
 export type Mode = 'ai' | 'local';
@@ -26,6 +26,31 @@ export type Effect =
   | { type: 'fall'; team: Team };
 
 type Ammo = Record<WeaponId, number>;
+type LimitedAmmo = Omit<Ammo, 'bolt'>;
+
+export interface BattleCheckpoint {
+  version: 1;
+  mode: Mode;
+  arenaId: string;
+  difficulty: Difficulty;
+  robots: Robot[];
+  ammo: [LimitedAmmo, LimitedAmmo];
+  craters: Crater[];
+  activeTeam: Team;
+  activeId: number;
+  lastRobot: [number, number];
+  turn: number;
+  wind: number;
+  phase: Exclude<Phase, 'finished'>;
+  remaining: number;
+  fuel: number;
+  aim: Aim;
+  weapon: WeaponId;
+  projectile: Shot | null;
+  status: string;
+  settledFor: number;
+  settlingTime: number;
+}
 
 function fullAmmo(): Ammo {
   return { bolt: WEAPONS.bolt.charges, slag: WEAPONS.slag.charges, hammer: WEAPONS.hammer.charges };
@@ -53,7 +78,12 @@ export class Battle {
   private settlingTime = 0;
   private readonly lastRobot: [number, number] = [0, -1];
 
-  constructor(readonly mode: Mode, readonly arena: Arena = SCRAP_YARD, private readonly random = Math.random) {
+  constructor(
+    readonly mode: Mode,
+    readonly arena: Arena = SCRAP_YARD,
+    private readonly random = Math.random,
+    readonly difficulty: Difficulty = 'normal',
+  ) {
     this.terrain = new Terrain(arena);
     this.robots = arena.spawn.flatMap((starts, index) => {
       const team = index as Team;
@@ -74,6 +104,63 @@ export class Battle {
 
   get active(): Robot {
     return this.robots[this.activeId];
+  }
+
+  checkpoint(): BattleCheckpoint | null {
+    if (this.phase === 'finished') return null;
+    return {
+      version: 1,
+      mode: this.mode,
+      arenaId: this.arena.id,
+      difficulty: this.difficulty,
+      robots: this.robots.map(robot => ({ ...robot })),
+      ammo: [
+        { slag: this.ammo[0].slag, hammer: this.ammo[0].hammer },
+        { slag: this.ammo[1].slag, hammer: this.ammo[1].hammer },
+      ],
+      craters: [...this.terrain.craters],
+      activeTeam: this.activeTeam,
+      activeId: this.activeId,
+      lastRobot: [...this.lastRobot],
+      turn: this.turn,
+      wind: this.wind,
+      phase: this.phase,
+      remaining: this.remaining,
+      fuel: this.fuel,
+      aim: { ...this.aim },
+      weapon: this.weapon,
+      projectile: this.projectile && { ...this.projectile },
+      status: this.status,
+      settledFor: this.settledFor,
+      settlingTime: this.settlingTime,
+    };
+  }
+
+  static resume(checkpoint: BattleCheckpoint, arena: Arena, random = Math.random): Battle {
+    const battle = new Battle(checkpoint.mode, arena, random, checkpoint.difficulty);
+    for (const [x, y, radius] of checkpoint.craters) battle.terrain.carve(x, y, radius);
+    checkpoint.robots.forEach(({ id, team, hp, x, y, vx, vy, facing }, index) => {
+      battle.robots[index] = { id, team, hp, x, y, vx, vy, facing };
+    });
+    for (const team of [0, 1] as const) {
+      battle.ammo[team].slag = checkpoint.ammo[team].slag;
+      battle.ammo[team].hammer = checkpoint.ammo[team].hammer;
+      battle.lastRobot[team] = checkpoint.lastRobot[team];
+    }
+    battle.activeTeam = checkpoint.activeTeam;
+    battle.activeId = checkpoint.activeId;
+    battle.turn = checkpoint.turn;
+    battle.wind = checkpoint.wind;
+    battle.phase = checkpoint.phase;
+    battle.remaining = checkpoint.remaining;
+    battle.fuel = checkpoint.fuel;
+    battle.aim = { ...checkpoint.aim };
+    battle.weapon = checkpoint.weapon;
+    battle.projectile = checkpoint.projectile && { ...checkpoint.projectile };
+    battle.status = checkpoint.status;
+    battle.settledFor = checkpoint.settledFor;
+    battle.settlingTime = checkpoint.settlingTime;
+    return battle;
   }
 
   totalHp(team: Team): number {

@@ -27,7 +27,15 @@ export const WEAPONS = {
 export type WeaponId = keyof typeof WEAPONS;
 export const WEAPON_IDS: WeaponId[] = ['bolt', 'slag', 'hammer'];
 
+export const AI_DIFFICULTIES = {
+  easy: { name: 'Лёгкая', angleStep: 12, powerStep: 13, angleError: 10, powerError: 12 },
+  normal: { name: 'Обычная', angleStep: 8, powerStep: 9, angleError: 3, powerError: 3 },
+  hard: { name: 'Сложная', angleStep: 5, powerStep: 6, angleError: 1, powerError: 1 },
+} as const;
+export type Difficulty = keyof typeof AI_DIFFICULTIES;
+
 export interface Arena {
+  readonly id: string;
   readonly name: string;
   readonly background: string;
   readonly width: number;
@@ -45,6 +53,7 @@ export interface Arena {
 }
 
 export const SCRAP_YARD: Arena = {
+  id: 'scrap-yard',
   name: 'Грузовой двор',
   background: 'yard',
   width: 1120,
@@ -66,9 +75,33 @@ export const SCRAP_YARD: Arena = {
   },
 };
 
-export const ARENAS: readonly Arena[] = [SCRAP_YARD];
+export const SHIPYARD: Arena = {
+  id: 'shipyard',
+  name: 'Старая верфь',
+  background: 'shipyard',
+  width: 1120,
+  height: 630,
+  cellSize: 4,
+  horizon: [
+    [0, 382], [85, 382], [113, 405], [251, 405], [290, 437],
+    [369, 437], [427, 398], [478, 358], [520, 342], [606, 342],
+    [650, 373], [709, 424], [776, 443], [807, 415], [937, 415],
+    [985, 387], [1069, 387], [1120, 397],
+  ],
+  spawn: [[183, 316], [937, 803]],
+  palette: {
+    air: '#18364a',
+    edge: ['#a4ced2', '#548b97', '#42717f'],
+    rock: ['#354956', '#465b65', '#3c5664', '#304652', '#51636e'],
+    steel: ['#3f4b51', '#52616a', '#627881', '#303c46'],
+    seam: '#243640',
+  },
+};
+
+export const ARENAS: readonly Arena[] = [SCRAP_YARD, SHIPYARD];
 export const ART_ASSETS: Record<string, string> = {
   yard: 'yard.webp',
+  shipyard: 'shipyard.webp',
   copper: 'copper.png',
   steel: 'steel.png',
 };

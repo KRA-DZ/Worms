@@ -42,11 +42,15 @@
           <div class="menu-content">
             <h1>БОЙ ЗА<br /><em>СВАЛКУ</em></h1>
             <p>Пошаговая дуэль роботов<br class="menu-break" /> на разрушаемой арене.</p>
+            <div class="match-setup">
+              <label><span id="arena-label">Арена</span><select id="arena-select" aria-labelledby="arena-label"></select></label>
+              <label><span id="difficulty-label">Сложность ИИ</span><select id="difficulty-select" aria-labelledby="difficulty-label"></select></label>
+            </div>
             <div class="menu-actions">
+              <button id="resume-match" class="button primary" type="button" hidden>Продолжить бой</button>
               <button id="play-ai" class="button primary" type="button"><span class="play-icon triangle" aria-hidden="true"></span> Играть против ИИ</button>
               <button id="play-local" class="button secondary" type="button"><span class="play-icon" aria-hidden="true">▣</span> Вдвоём на одном экране</button>
             </div>
-            <label id="arena-picker" class="arena-picker" hidden>Арена <select id="arena-select"></select></label>
           </div>
         </div>
         <div id="turn-caption" class="turn-caption" hidden><span id="turn-label"></span><span id="wind"></span></div>
