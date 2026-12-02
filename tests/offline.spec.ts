@@ -34,10 +34,9 @@ test('a single downloaded HTML opens the styled menu and starts a battle without
   expect(errors).toEqual([]);
 });
 
-test('opening the source HTML directly explains how to start the game', { tag: '@file' }, async ({ page }) => {
+test('opening the repository entry directly launches the game', { tag: '@file' }, async ({ page }) => {
   await page.goto(pathToFileURL(resolve('index.html')).href);
-  await expect(page.getByRole('heading', { name: 'Запусти игру через VS Code' })).toBeVisible();
-  await expect(page.getByText('npm run play')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Сборки игры на GitHub' })).toHaveAttribute('href', /github\.com\/KRA-DZ\/Worms\/actions/);
+  await expect(page).toHaveURL(/\/playtest\/index\.html$/);
+  await expect(page.getByRole('heading', { name: 'БОЙ ЗА СВАЛКУ' })).toBeVisible();
   await expect(page.getByText('Загрузка арены…')).toBeHidden();
 });

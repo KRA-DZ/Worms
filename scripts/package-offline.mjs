@@ -3,6 +3,7 @@ import { extname, resolve } from 'node:path';
 
 const dist = resolve('dist');
 const output = resolve('dist-offline');
+const playtest = resolve('playtest/index.html');
 const types = {
   '.png': 'image/png',
   '.webp': 'image/webp',
@@ -11,6 +12,7 @@ const types = {
 const assets = Object.fromEntries(await Promise.all(
   (await readdir(resolve(dist, 'assets')))
     .filter(filename => Object.hasOwn(types, extname(filename)))
+    .sort()
     .map(async filename => {
       const bytes = await readFile(resolve(dist, 'assets', filename));
       return [filename, `data:${types[extname(filename)]};base64,${bytes.toString('base64')}`];
@@ -23,7 +25,8 @@ function embeddedUrl(filename) {
 }
 
 function safeScript(text) {
-  return text.replace(/<\/script/gi, '<\\/script');
+  // Live Server also searches for a closing body tag inside the source of inline scripts.
+  return text.replace(/<\/(?=(?:script|body|svg|head)\b)/gi, '<\\/');
 }
 
 let html = await readFile(resolve(dist, 'index.html'), 'utf8');
@@ -54,3 +57,11 @@ html = html.replace('</head>', () => `<script type="text/plain" id="russo-one-li
 await mkdir(output, { recursive: true });
 await writeFile(resolve(output, 'index.html'), html);
 console.log(`dist-offline/index.html (${Buffer.byteLength(html)} bytes)`);
+if (process.argv.includes('--update-playtest')) {
+  await mkdir(resolve('playtest'), { recursive: true });
+  await writeFile(playtest, html);
+  console.log('playtest/index.html updated');
+}
+if (process.argv.includes('--check-playtest') && await readFile(playtest, 'utf8') !== html) {
+  throw new Error('playtest/index.html is out of date. Run npm run build:live and commit the updated file.');
+}

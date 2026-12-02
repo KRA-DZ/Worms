@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#18171c" />
+  <meta name="description" content="Последний болт — пошаговая артиллерийская игра про роботов на свалке." />
+  <link rel="icon" type="image/png" href="/assets/copper.png" />
+  <title>Последний болт</title>
+</head>
+<body>
+  <main class="shell">
+    <header class="masthead">
+      <div class="brand">
+        <img src="/assets/copper.png" alt="" width="42" height="42" />
+        <span>ПОСЛЕДНИЙ <strong>БОЛТ</strong></span>
+      </div>
+      <div class="header-actions">
+        <button id="collection-button" class="chip balance" type="button" aria-label="Открыть коллекцию">
+          <span class="credit-icon" aria-hidden="true">◆</span><span id="credits">0</span><span class="collection-label">Коллекция</span>
+        </button>
+        <button id="sound-button" class="chip plain" type="button" aria-pressed="false" aria-label="Выключить звук"><span aria-hidden="true">♪</span></button>
+        <button id="help-button" class="chip plain" type="button" aria-label="Управление"><span aria-hidden="true">?</span></button>
+        <button id="pause-button" class="chip plain" type="button" aria-label="Пауза" hidden><span class="pause-icon" aria-hidden="true"></span></button>
+      </div>
+    </header>
+
+    <section class="frame" aria-label="Игровая арена">
+      <div class="match-strip">
+        <div class="map-label"><span class="map-mark" aria-hidden="true"></span><span id="arena-name">Грузовой двор</span></div>
+        <div id="score" class="match-score" hidden>
+          <div class="squad squad-copper"><span id="copper-name">Медные</span><progress id="copper-bar" aria-label="Прочность Медных" value="200" max="200"></progress><strong id="copper-hp">200</strong></div>
+          <div id="turn-clock" class="clock" role="timer" aria-label="Время хода">28</div>
+          <div class="squad squad-steel"><strong id="steel-hp">200</strong><progress id="steel-bar" aria-label="Прочность Стальных" value="200" max="200"></progress><span id="steel-name">Стальные</span></div>
+        </div>
+        <span id="match-mode" class="match-mode"></span>
+      </div>
+      <div class="stage">
+        <div id="game" aria-label="Поле боя"></div>
+        <div id="loading" class="loading" role="status">Загрузка арены…</div>
+        <div id="menu" class="menu" hidden>
+          <div class="menu-content">
+            <h1>БОЙ ЗА<br /><em>СВАЛКУ</em></h1>
+            <p>Пошаговая дуэль роботов<br class="menu-break" /> на разрушаемой арене.</p>
+            <div class="match-setup">
+              <label><span id="arena-label">Арена</span><select id="arena-select" aria-labelledby="arena-label"></select></label>
+              <label><span id="difficulty-label">Сложность ИИ</span><select id="difficulty-select" aria-labelledby="difficulty-label"></select></label>
+            </div>
+            <div class="menu-actions">
+              <button id="resume-match" class="button primary" type="button" hidden>Продолжить бой</button>
+              <button id="play-ai" class="button primary" type="button"><span class="play-icon triangle" aria-hidden="true"></span> Играть против ИИ</button>
+              <button id="play-local" class="button secondary" type="button"><span class="play-icon" aria-hidden="true">▣</span> Вдвоём на одном экране</button>
+            </div>
+          </div>
+        </div>
+        <div id="turn-caption" class="turn-caption" hidden><span id="turn-label"></span><span id="wind"></span></div>
+        <div id="supply-caption" class="supply-caption" hidden></div>
+      </div>
+
+      <section id="battle-controls" class="controls" aria-label="Управление боем" hidden>
+        <div class="gear">
+          <div class="control-caption gear-caption"><span>Оружие</span><span id="weapon-damage" class="weapon-damage"></span></div>
+          <div id="weapons" class="weapons"></div>
+          <div id="weapon-detail" class="weapon-detail"></div>
+        </div>
+        <div class="settings">
+          <label class="dial"><span>Угол <output id="angle-value">34°</output></span><input id="angle" aria-label="Угол выстрела" type="range" min="5" max="87" value="34" /></label>
+          <label class="dial"><span><span id="power-title">Сила</span><output id="power-value">64%</output></span><input id="power" aria-label="Сила выстрела" type="range" min="10" max="100" value="64" /></label>
+        </div>
+        <button id="fire" class="button primary fire" type="button"><span aria-hidden="true">✦</span> Огонь <kbd>Space</kbd></button>
+        <div class="motion">
+          <div class="control-caption">Запас хода <span id="fuel">100%</span></div>
+          <div class="move-actions">
+            <button id="move-left" class="chip move" aria-label="Двигаться влево" type="button"><span class="triangle left" aria-hidden="true"></span></button>
+            <button id="jump" class="chip move" aria-label="Прыжок" type="button">Прыжок</button>
+            <button id="move-right" class="chip move" aria-label="Двигаться вправо" type="button"><span class="triangle" aria-hidden="true"></span></button>
+            <button id="flip" class="chip move" aria-label="Развернуться" type="button">↺</button>
+            <button id="boost" class="chip move boost" type="button" aria-label="Реактивный рывок">Рывок</button>
+          </div>
+        </div>
+      </section>
+
+      <footer id="landing-footer" class="landing-footer">
+        <span class="keyboard-hint"><kbd>A</kbd> <kbd>D</kbd> Ходьба <kbd>Space</kbd> Выстрел</span>
+        <button class="text-button" id="footer-help" type="button">Как играть</button>
+      </footer>
+    </section>
+  </main>
+
+  <dialog id="dialog" class="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-inner">
+      <button id="dialog-close" class="chip close" type="button" aria-label="Закрыть">×</button>
+      <h2 id="dialog-title"></h2>
+      <div id="dialog-content"></div>
+    </div>
+  </dialog>
+  <div id="notice" class="notice" role="status" hidden></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

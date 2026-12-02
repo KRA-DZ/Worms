@@ -1,6 +1,6 @@
 {
   "name": "last-bolt",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,6 +11,7 @@
     "test:browser": "node scripts/package-offline.mjs && playwright test",
     "build": "npm run typecheck && vite build",
     "build:offline": "npm run build && node scripts/package-offline.mjs",
+    "build:live": "npm run build && node scripts/package-offline.mjs --update-playtest",
     "build:yandex": "npm run typecheck && vite build --mode yandex",
     "preview": "vite preview --host 0.0.0.0"
   },
