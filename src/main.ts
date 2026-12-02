@@ -1,0 +1,451 @@
+import Phaser from 'phaser';
+import { MOVE_BUDGET, type Battle, type Mode } from './game/battle';
+import { ARENAS, TEAMS, WEAPONS, WEAPON_IDS, type Direction, type WeaponId } from './game/content';
+import { Field } from './game/field';
+import {
+  AD_REWARD, CASE_PRICE, DUPLICATE_REFUND, FIGHT_REWARD, PROFILE_KEY, RARITIES, SKINS,
+  openCase, readProfile,
+} from './game/profile';
+import { Sound } from './game/sound';
+import { connectYandex, watchAd } from './platform/yandex';
+import './style.css';
+
+function byId<T extends HTMLElement = HTMLElement>(id: string): T {
+  return document.getElementById(id) as T;
+}
+
+const menu = byId('menu');
+const title = byId('dialog-title');
+const dialog = byId<HTMLDialogElement>('dialog');
+const dialogContents = byId('dialog-content');
+const dialogClose = byId<HTMLButtonElement>('dialog-close');
+const turnCaption = byId('turn-caption');
+const controls = byId('battle-controls');
+const arenaSelect = byId<HTMLSelectElement>('arena-select');
+const angle = byId<HTMLInputElement>('angle');
+const power = byId<HTMLInputElement>('power');
+const fire = byId<HTMLButtonElement>('fire');
+
+const profile = readProfile({ getItem: key => localStorage.getItem(key) });
+const sound = new Sound();
+let platform: Awaited<ReturnType<typeof connectYandex>> = null;
+let gameReady = false;
+let gameplayMarked = false;
+let externalPause = false;
+let adPending = false;
+let noticeTimer = 0;
+type Modal = 'pause' | 'help' | 'handoff' | 'result' | 'collection' | null;
+let modal: Modal = null;
+
+const weaponButtons = Object.fromEntries(WEAPON_IDS.map((id, index) => {
+  const button = document.createElement('button');
+  button.className = 'weapon';
+  button.type = 'button';
+  button.title = WEAPONS[id].hint;
+  button.innerHTML = `<span class="weapon-top"><span class="weapon-glyph" aria-hidden="true">${WEAPONS[id].glyph}</span>
+    <kbd>${index + 1}</kbd></span><strong>${WEAPONS[id].name}</strong><span class="ammo"></span>`;
+  button.addEventListener('click', () => selectWeapon(id));
+  byId('weapons').append(button);
+  return [id, button];
+})) as Record<WeaponId, HTMLButtonElement>;
+const movementButtons = ['move-left', 'jump', 'move-right', 'flip'].map(id => byId<HTMLButtonElement>(id));
+
+ARENAS.forEach((arena, index) => arenaSelect.add(new Option(arena.name, String(index))));
+byId('arena-picker').hidden = ARENAS.length < 2;
+arenaSelect.addEventListener('change', () => byId('arena-name').textContent = ARENAS[arenaSelect.selectedIndex].name);
+
+const field = new Field({
+  ready() {
+    gameReady = true;
+    byId('loading').hidden = true;
+    menu.hidden = false;
+    updateProfile();
+    platform?.features?.LoadingAPI?.ready();
+  },
+  changed: updateBattle,
+  startedTurn(battle) {
+    if (battle.mode !== 'local') return;
+    const team = TEAMS[battle.activeTeam];
+    showDialog('handoff', `Ход команды «${team.name}»`, `
+      <p>Передай управление игроку этой команды. Таймер начнётся после подтверждения.</p>
+      <button class="button primary wide" data-action="close" type="button">Начать ход</button>`);
+  },
+  finished(battle) {
+    let reward = 0;
+    if (battle.mode === 'ai') {
+      reward = battle.winner === 'draw' ? FIGHT_REWARD.draw : battle.winner === 0 ? FIGHT_REWARD.win : FIGHT_REWARD.loss;
+      profile.credits += reward;
+      saveProfile();
+    }
+    const result = battle.winner === 'draw' ? 'Ничья' : battle.mode === 'ai'
+      ? battle.winner === 0 ? 'Победа!' : 'ИИ победил'
+      : `Победили ${TEAMS[battle.winner!].name}`;
+    showDialog('result', result, `
+      <div class="result-score"><strong>${battle.totalHp(0)}</strong><span>прочность команд</span><strong>${battle.totalHp(1)}</strong></div>
+      ${reward ? `<p class="reward-line">Награда за бой <strong>+${reward} ◆</strong></p>` : ''}
+      <div class="dialog-actions"><button class="button primary" data-action="rematch" type="button">Реванш</button>
+      <button class="button secondary" data-action="home" type="button">В меню</button></div>`);
+  },
+}, sound);
+
+const firstArena = ARENAS[0];
+new Phaser.Game({
+  type: Phaser.CANVAS,
+  parent: 'game',
+  width: firstArena.width,
+  height: firstArena.height,
+  backgroundColor: firstArena.palette.air,
+  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+  pixelArt: true,
+  antialias: false,
+  fps: { smoothStep: false },
+  input: { keyboard: false, gamepad: false },
+  audio: { noAudio: true },
+  scene: field,
+  banner: false,
+});
+
+void connectYandex().then(sdk => {
+  platform = sdk;
+  if (!sdk) return;
+  if (gameReady) sdk.features?.LoadingAPI?.ready();
+  sdk.on?.('game_api_pause', () => {
+    externalPause = true;
+    syncPause();
+  });
+  sdk.on?.('game_api_resume', () => {
+    externalPause = false;
+    syncPause();
+  });
+  syncPause();
+  if (modal === 'collection') renderCollection();
+});
+
+function syncPause(): void {
+  const battle = field.battle;
+  field.paused = modal !== null || document.hidden || externalPause;
+  if (field.paused) {
+    if (battle) battle.moveDirection = 0;
+    sound.suspend();
+  } else if (battle) {
+    sound.unlock();
+  }
+  const play = !!battle && !field.paused && battle.winner === null;
+  if (platform && play !== gameplayMarked) {
+    gameplayMarked = play;
+    if (play) platform.features?.GameplayAPI?.start();
+    else platform.features?.GameplayAPI?.stop();
+  }
+  if (battle) updateBattle(battle);
+}
+
+function updateProfile(): void {
+  sound.muted = profile.muted;
+  if (profile.muted) sound.suspend();
+  byId('credits').textContent = String(profile.credits);
+  const soundButton = byId('sound-button');
+  soundButton.setAttribute('aria-pressed', String(profile.muted));
+  soundButton.setAttribute('aria-label', profile.muted ? 'Включить звук' : 'Выключить звук');
+  field.robotSkin = SKINS.find(skin => skin.id === profile.equipped.robot) ?? null;
+  field.weaponSkin = SKINS.find(skin => skin.id === profile.equipped.weapon) ?? null;
+  byId('collection-button').setAttribute('aria-label', `Открыть коллекцию, баланс ${profile.credits}`);
+}
+
+function saveProfile(): void {
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    notify('Браузер ограничил сохранение. Прогресс доступен до закрытия страницы.');
+  }
+  updateProfile();
+}
+
+function start(mode: Mode): void {
+  if (!gameReady) return;
+  closeDialog();
+  sound.unlock();
+  const arena = ARENAS[arenaSelect.selectedIndex] ?? firstArena;
+  byId('arena-name').textContent = arena.name;
+  byId('game').parentElement!.style.aspectRatio = `${arena.width} / ${arena.height}`;
+  menu.hidden = true;
+  byId('landing-footer').hidden = true;
+  controls.hidden = false;
+  byId('score').hidden = false;
+  turnCaption.hidden = false;
+  byId('pause-button').hidden = false;
+  byId('match-mode').textContent = mode === 'ai' ? 'Против ИИ' : 'Локальный бой';
+  byId('steel-name').textContent = mode === 'ai' ? 'Стальные · ИИ' : TEAMS[1].name;
+  field.start(mode, arena);
+  syncPause();
+}
+
+function goHome(): void {
+  field.menu();
+  closeDialog();
+  menu.hidden = false;
+  byId('landing-footer').hidden = false;
+  controls.hidden = true;
+  byId('score').hidden = true;
+  turnCaption.hidden = true;
+  byId('pause-button').hidden = true;
+  byId('match-mode').textContent = '';
+  syncPause();
+  byId('play-ai').focus();
+}
+
+function updateBattle(battle: Battle): void {
+  const enabled = field.playerCanAim;
+  const team = TEAMS[battle.activeTeam];
+  const ai = battle.mode === 'ai' && battle.activeTeam === 1;
+  byId('copper-hp').textContent = String(battle.totalHp(0));
+  byId('steel-hp').textContent = String(battle.totalHp(1));
+  byId('turn-clock').textContent = battle.phase === 'aim' ? String(Math.ceil(battle.remaining)).padStart(2, '0') : '–';
+  byId('turn-clock').classList.toggle('urgent', battle.phase === 'aim' && battle.remaining <= 7);
+  const caption = battle.phase === 'aim' ? ai ? 'Ход ИИ' : `Ход ${battle.turn} · ${team.name}` : battle.status;
+  byId('turn-label').textContent = caption;
+  turnCaption.style.setProperty('--team', team.color);
+  byId('wind').textContent = Math.abs(battle.wind) < 3
+    ? 'Ветер: штиль' : `Ветер: ${battle.wind < 0 ? '←' : '→'} ${Math.round(Math.abs(battle.wind))}`;
+  angle.value = String(Math.round(battle.aim.angle));
+  power.value = String(Math.round(battle.aim.power));
+  byId('angle-value').textContent = `${angle.value}°`;
+  byId('power-value').textContent = `${power.value}%`;
+  byId('fuel').textContent = `${Math.ceil(battle.fuel / MOVE_BUDGET * 100)}%`;
+  angle.disabled = power.disabled = fire.disabled = !enabled;
+  for (const button of movementButtons) button.disabled = !enabled;
+  for (const id of WEAPON_IDS) {
+    const button = weaponButtons[id];
+    const count = battle.ammo[battle.activeTeam][id];
+    button.disabled = !enabled || count <= 0;
+    button.setAttribute('aria-pressed', String(battle.weapon === id));
+    button.querySelector('.ammo')!.textContent = Number.isFinite(count) ? `${count} зар.` : '∞';
+  }
+}
+
+function showDialog(kind: NonNullable<Modal>, heading: string, html: string): void {
+  modal = kind;
+  title.textContent = heading;
+  dialogContents.innerHTML = html;
+  dialogClose.hidden = kind === 'handoff' || kind === 'result' || kind === 'pause';
+  if (!dialog.open) dialog.showModal();
+  if (dialogClose.hidden) dialogContents.querySelector<HTMLElement>('button')?.focus();
+  syncPause();
+}
+
+function closeDialog(): void {
+  modal = null;
+  if (dialog.open) dialog.close();
+  syncPause();
+}
+
+function help(): void {
+  showDialog('help', 'Как играть', `
+    <p>Выбери оружие, задай угол и силу выстрела. Взрывы разрушают грунт, а урон и падения решают исход боя.</p>
+    <dl class="key-list">
+      <div><dt>Ходьба</dt><dd><kbd>A</kbd> <kbd>D</kbd></dd></div>
+      <div><dt>Прыжок</dt><dd><kbd>W</kbd></dd></div>
+      <div><dt>Прицел</dt><dd>Ползунок, мышь или <kbd>↑</kbd> <kbd>↓</kbd></dd></div>
+      <div><dt>Разворот</dt><dd><kbd>Q</kbd></dd></div>
+      <div><dt>Сила</dt><dd><kbd>−</kbd> <kbd>+</kbd></dd></div>
+      <div><dt>Оружие</dt><dd><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dd></div>
+      <div><dt>Выстрел</dt><dd><kbd>Space</kbd></dd></div>
+    </dl>
+    <p class="fine">На телефоне используй кнопки, ползунки и касание арены для прицеливания.</p>`);
+}
+
+function pause(): void {
+  if (!field.battle || field.battle.winner !== null || modal) return;
+  showDialog('pause', 'Пауза', `<div class="dialog-actions">
+    <button class="button primary" data-action="close" type="button">Продолжить</button>
+    <button class="button secondary" data-action="home" type="button">В меню</button></div>`);
+}
+
+function renderCollection(message = ''): void {
+  const ad = platform?.adv
+    ? `<button class="button secondary" data-action="ad" type="button" ${adPending ? 'disabled' : ''}>${adPending ? 'Загрузка рекламы…' : `Смотреть рекламу · +${AD_REWARD} ◆`}</button>`
+    : '';
+  const items = SKINS.map(skin => {
+    const rarity = RARITIES.find(item => item.id === skin.rarity)!;
+    const owned = profile.owned.includes(skin.id);
+    const equipped = profile.equipped[skin.kind] === skin.id;
+    return `<article class="skin" style="--rarity:${rarity.color}; --swatch:#${skin.tint.toString(16).padStart(6, '0')}">
+      <span class="skin-icon" aria-hidden="true">${skin.kind === 'robot' ? '▣' : '➤'}</span>
+      <div><strong>${skin.name}</strong><span>${skin.kind === 'robot' ? 'Робот' : 'Оружие'} · ${owned ? 'В коллекции' : 'Не открыт'}</span></div>
+      ${owned ? `<button class="text-button" type="button" data-action="equip" data-id="${skin.id}" aria-pressed="${equipped}">${equipped ? 'Снять' : 'Надеть'}</button>` : ''}
+    </article>`;
+  });
+  const odds = RARITIES.map(rarity => `<span style="--rarity:${rarity.color}">${rarity.name} <strong>${rarity.chance}%</strong></span>`).join('');
+  showDialog('collection', 'Коллекция', `
+    <div class="case">
+      <span class="case-art" aria-hidden="true">▣</span>
+      <div><h3>Ящик со свалки</h3><span class="fine">Твой баланс <strong class="accent">${profile.credits} ◆</strong></span></div>
+      <button class="button primary" data-action="case" type="button" ${profile.credits < CASE_PRICE || adPending ? 'disabled' : ''}>Открыть · ${CASE_PRICE} ◆</button>
+    </div>
+    <div class="odds" aria-label="Шансы выпадения">${odds}</div>
+    <p class="fine">Один случайный скин. Предметы одной редкости равновероятны. Дубликат приносит ${DUPLICATE_REFUND} ◆. Валюту можно заработать в боях с ИИ.</p>
+    ${message ? `<p class="case-message" role="status">${message}</p>` : ''}
+    ${ad}<div class="skins">${items.join('')}</div>`);
+}
+
+function notify(message: string): void {
+  const notice = byId('notice');
+  notice.textContent = message;
+  notice.hidden = false;
+  window.clearTimeout(noticeTimer);
+  noticeTimer = window.setTimeout(() => notice.hidden = true, 4300);
+}
+
+function selectWeapon(id: WeaponId): void {
+  const battle = field.battle;
+  if (!battle || !field.playerCanAim) return;
+  battle.select(id);
+  sound.play('select');
+  updateBattle(battle);
+}
+
+function changeAim(change: Parameters<Battle['setAim']>[0]): void {
+  const battle = field.battle;
+  if (!battle || !field.playerCanAim) return;
+  battle.setAim(change);
+  updateBattle(battle);
+}
+
+function shoot(): void {
+  if (!field.playerCanAim || !field.battle) return;
+  sound.unlock();
+  field.battle.fire();
+  updateBattle(field.battle);
+}
+
+async function startRewardAd(): Promise<void> {
+  if (!platform || adPending) return;
+  adPending = true;
+  renderCollection();
+  const earned = await watchAd(platform, () => {
+    profile.credits += AD_REWARD;
+    saveProfile();
+  });
+  adPending = false;
+  if (modal === 'collection') renderCollection(earned ? `Награда за просмотр: +${AD_REWARD} ◆` : 'Просмотр не засчитан. Попробуй позже.');
+}
+
+byId('play-ai').addEventListener('click', () => start('ai'));
+byId('play-local').addEventListener('click', () => start('local'));
+byId('pause-button').addEventListener('click', pause);
+byId('help-button').addEventListener('click', help);
+byId('footer-help').addEventListener('click', help);
+byId('collection-button').addEventListener('click', () => renderCollection());
+byId('sound-button').addEventListener('click', () => {
+  profile.muted = !profile.muted;
+  saveProfile();
+  if (!profile.muted) {
+    sound.unlock();
+    sound.play('select');
+  }
+});
+dialogClose.addEventListener('click', closeDialog);
+dialog.addEventListener('cancel', event => {
+  event.preventDefault();
+  if (modal !== 'handoff' && modal !== 'result') closeDialog();
+});
+dialog.addEventListener('click', event => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]');
+  if (!button || button.disabled) return;
+  switch (button.dataset.action) {
+    case 'close': closeDialog(); break;
+    case 'home': goHome(); break;
+    case 'rematch': if (field.battle) start(field.battle.mode); break;
+    case 'case': {
+      const result = openCase(profile);
+      if (!result) return;
+      saveProfile();
+      renderCollection(result.duplicate ? `${result.skin.name} уже есть. Возврат +${DUPLICATE_REFUND} ◆` : `Новый скин: ${result.skin.name}`);
+      break;
+    }
+    case 'equip': {
+      const skin = SKINS.find(item => item.id === button.dataset.id);
+      if (skin && profile.owned.includes(skin.id)) {
+        profile.equipped[skin.kind] = profile.equipped[skin.kind] === skin.id ? null : skin.id;
+        saveProfile();
+        renderCollection();
+      }
+      break;
+    }
+    case 'ad': void startRewardAd(); break;
+  }
+});
+
+angle.addEventListener('input', () => changeAim({ angle: angle.valueAsNumber }));
+power.addEventListener('input', () => changeAim({ power: power.valueAsNumber }));
+fire.addEventListener('click', shoot);
+byId('jump').addEventListener('click', () => {
+  if (field.playerCanAim) field.battle?.jump();
+});
+byId('flip').addEventListener('click', () => {
+  if (field.battle) changeAim({ direction: field.battle.aim.direction === 1 ? -1 : 1 });
+});
+
+function move(direction: 0 | Direction): void {
+  if (field.battle && (direction === 0 || field.playerCanAim)) field.battle.moveDirection = direction;
+}
+
+for (const [id, direction] of [['move-left', -1], ['move-right', 1]] as const) {
+  const button = byId<HTMLButtonElement>(id);
+  button.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !field.playerCanAim) return;
+    button.setPointerCapture(event.pointerId);
+    move(direction);
+  });
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    button.addEventListener(event, () => {
+      if (field.battle?.moveDirection === direction) move(0);
+    });
+  }
+  button.addEventListener('click', event => {
+    if (event.detail !== 0 || !field.playerCanAim) return;
+    move(direction);
+    window.setTimeout(() => {
+      if (field.battle?.moveDirection === direction) move(0);
+    }, 140);
+  });
+}
+
+window.addEventListener('keydown', event => {
+  const battle = field.battle;
+  if (!battle || modal) return;
+  if (event.code === 'Escape') {
+    event.preventDefault();
+    pause();
+    return;
+  }
+  if (!field.playerCanAim) return;
+  const target = event.target as HTMLElement;
+  const interactive = target?.closest('input, select, button');
+  const nativeKeyboardAction = interactive &&
+    ((event.code === 'Space' && target.tagName !== 'INPUT') || (target.tagName === 'INPUT' && event.code.startsWith('Arrow')));
+  if (nativeKeyboardAction) return;
+  const codes = ['KeyA', 'KeyD', 'KeyW', 'KeyQ', 'ArrowUp', 'ArrowDown', 'Equal', 'Minus', 'Space', 'Digit1', 'Digit2', 'Digit3'];
+  if (!codes.includes(event.code)) return;
+  event.preventDefault();
+  switch (event.code) {
+    case 'KeyA': move(-1); break;
+    case 'KeyD': move(1); break;
+    case 'KeyW': if (!event.repeat) battle.jump(); break;
+    case 'KeyQ': if (!event.repeat) changeAim({ direction: battle.aim.direction === 1 ? -1 : 1 }); break;
+    case 'ArrowUp': changeAim({ angle: battle.aim.angle + 2 }); break;
+    case 'ArrowDown': changeAim({ angle: battle.aim.angle - 2 }); break;
+    case 'Equal': changeAim({ power: battle.aim.power + 2 }); break;
+    case 'Minus': changeAim({ power: battle.aim.power - 2 }); break;
+    case 'Space': if (!event.repeat) shoot(); break;
+    case 'Digit1': selectWeapon('bolt'); break;
+    case 'Digit2': selectWeapon('slag'); break;
+    case 'Digit3': selectWeapon('hammer'); break;
+  }
+});
+window.addEventListener('keyup', event => {
+  if ((event.code === 'KeyA' && field.battle?.moveDirection === -1) ||
+      (event.code === 'KeyD' && field.battle?.moveDirection === 1)) move(0);
+});
+window.addEventListener('blur', () => move(0));
+document.addEventListener('visibilitychange', syncPause);
+byId('game').addEventListener('contextmenu', event => event.preventDefault());

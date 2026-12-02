@@ -1,0 +1,61 @@
+import type { Arena } from './content';
+
+export class Terrain {
+  readonly columns: number;
+  readonly rows: number;
+  readonly cells: Uint8Array;
+  revision = 0;
+
+  constructor(readonly arena: Arena) {
+    this.columns = Math.ceil(arena.width / arena.cellSize);
+    this.rows = Math.ceil(arena.height / arena.cellSize);
+    this.cells = new Uint8Array(this.columns * this.rows);
+    let segment = 0;
+
+    for (let column = 0; column < this.columns; column++) {
+      const x = column * arena.cellSize;
+      while (x > arena.horizon[segment + 1][0]) segment++;
+      const [x0, y0] = arena.horizon[segment];
+      const [x1, y1] = arena.horizon[segment + 1];
+      const y = y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+      const top = Math.floor(y / arena.cellSize);
+      for (let row = top; row < this.rows; row++) this.cells[row * this.columns + column] = 1;
+    }
+  }
+
+  cell(column: number, row: number): number {
+    if (column < 0 || column >= this.columns || row < 0 || row >= this.rows) return 0;
+    return this.cells[row * this.columns + column];
+  }
+
+  solid(x: number, y: number): boolean {
+    const size = this.arena.cellSize;
+    return this.cell(Math.floor(x / size), Math.floor(y / size)) === 1;
+  }
+
+  surface(x: number): number {
+    const size = this.arena.cellSize;
+    const column = Math.floor(x / size);
+    for (let row = 0; row < this.rows; row++) {
+      if (this.cell(column, row)) return row * size;
+    }
+    return this.arena.height;
+  }
+
+  carve(x: number, y: number, radius: number): void {
+    const size = this.arena.cellSize;
+    const firstColumn = Math.max(0, Math.floor((x - radius) / size));
+    const lastColumn = Math.min(this.columns - 1, Math.floor((x + radius) / size));
+    const firstRow = Math.max(0, Math.floor((y - radius) / size));
+    const lastRow = Math.min(this.rows - 1, Math.floor((y + radius) / size));
+    for (let row = firstRow; row <= lastRow; row++) {
+      for (let column = firstColumn; column <= lastColumn; column++) {
+        const dx = (column + 0.5) * size - x;
+        const dy = (row + 0.5) * size - y;
+        const edge = radius + 1.7 * ((column * 13 + row * 7) % 4 - 1.5);
+        if (dx * dx + dy * dy < edge * edge) this.cells[row * this.columns + column] = 0;
+      }
+    }
+    this.revision++;
+  }
+}
