@@ -7,7 +7,7 @@ const GRAVITY = 460;
 
 export interface Point { x: number; y: number }
 export interface Target extends Point { id: number; hp: number }
-export interface Aim { angle: number; power: number; direction: Direction }
+export interface Aim { angle: number; power: number; direction: Direction; fuse?: number }
 
 export interface Shot extends Point {
   vx: number;
@@ -16,6 +16,7 @@ export interface Shot extends Point {
   shooter: number;
   age: number;
   bounced: boolean;
+  fuse?: number;
 }
 
 export type ShotResult = 'flying' | 'bounce' | 'impact' | 'miss';
@@ -38,6 +39,7 @@ export function launch(robot: Target, aim: Aim, weapon: WeaponId, width: number)
     vy: weapon === 'air' ? WEAPONS.air.speed : -Math.sin(angle) * speed,
     age: 0,
     bounced: false,
+    fuse: weapon === 'slag' ? aim.fuse : undefined,
     weapon,
     shooter: robot.id,
   };
@@ -45,6 +47,7 @@ export function launch(robot: Target, aim: Aim, weapon: WeaponId, width: number)
 
 export function advanceShot(shot: Shot, terrain: Terrain, robots: readonly Target[], wind: number): ShotResult {
   const weapon = WEAPONS[shot.weapon];
+  const fuse = shot.fuse ?? weapon.fuse;
   shot.age += STEP;
   shot.vx += wind * weapon.wind * STEP;
   shot.vy += GRAVITY * weapon.gravity * STEP;
@@ -64,7 +67,7 @@ export function advanceShot(shot: Shot, terrain: Terrain, robots: readonly Targe
     }
 
     if (terrain.solid(shot.x, shot.y)) {
-      if (weapon.bounce && !shot.bounced && shot.age < weapon.fuse) {
+      if (weapon.bounce && !shot.bounced && shot.age < fuse) {
         shot.x -= shot.vx * STEP / slices;
         shot.y -= shot.vy * STEP / slices;
         shot.vx *= 0.60;
@@ -76,7 +79,7 @@ export function advanceShot(shot: Shot, terrain: Terrain, robots: readonly Targe
     }
   }
 
-  return shot.age >= weapon.fuse ? (shot.weapon === 'slag' ? 'impact' : 'miss') : 'flying';
+  return shot.age >= fuse ? (shot.weapon === 'slag' ? 'impact' : 'miss') : 'flying';
 }
 
 export function predict(

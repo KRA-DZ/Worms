@@ -45,6 +45,7 @@
             <div class="match-setup">
               <label><span id="arena-label">Арена</span><select id="arena-select" aria-labelledby="arena-label"></select></label>
               <label><span id="difficulty-label">Сложность ИИ</span><select id="difficulty-select" aria-labelledby="difficulty-label"></select></label>
+              <label>Бойцов в команде<select id="squad-select"><option value="4" selected>4 робота</option><option value="3">3 робота</option><option value="2">2 робота</option></select></label>
             </div>
             <div class="menu-actions">
               <button id="resume-match" class="button primary" type="button" hidden>Продолжить бой</button>
@@ -53,7 +54,7 @@
             </div>
           </div>
         </div>
-        <div id="turn-caption" class="turn-caption" hidden><span id="turn-label"></span><span id="wind"></span></div>
+        <div id="turn-caption" class="turn-caption" hidden><span id="turn-label"></span><span id="active-robot"></span><span id="wind"></span></div>
         <div id="supply-caption" class="supply-caption" hidden></div>
       </div>
 
@@ -66,6 +67,9 @@
         <div class="settings">
           <label class="dial"><span>Угол <output id="angle-value">34°</output></span><input id="angle" aria-label="Угол выстрела" type="range" min="5" max="87" value="34" /></label>
           <label class="dial"><span><span id="power-title">Сила</span><output id="power-value">64%</output></span><input id="power" aria-label="Сила выстрела" type="range" min="10" max="100" value="64" /></label>
+          <label id="fuse-control" class="dial" hidden>Таймер Шлакобомбы
+            <select id="slag-fuse"><option value="1">1 секунда</option><option value="3" selected>3 секунды</option><option value="5">5 секунд</option></select>
+          </label>
         </div>
         <button id="fire" class="button primary fire" type="button"><span aria-hidden="true">✦</span> Огонь <kbd>Space</kbd></button>
         <div class="motion">
@@ -76,6 +80,7 @@
             <button id="move-right" class="chip move" aria-label="Двигаться вправо" type="button"><span class="triangle" aria-hidden="true"></span></button>
             <button id="flip" class="chip move" aria-label="Развернуться" type="button">↺</button>
             <button id="boost" class="chip move boost" type="button" aria-label="Реактивный рывок">Рывок</button>
+            <button id="skip-turn" type="button" class="text-button" aria-label="Пропустить ход">Пропуск</button>
           </div>
         </div>
       </section>

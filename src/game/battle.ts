@@ -29,7 +29,7 @@ export type Effect =
   | { type: 'fall'; team: Team };
 
 type Ammo = Record<WeaponId, number>;
-type LimitedAmmo = Pick<Ammo, 'slag' | 'hammer'> & Partial<Pick<Ammo, 'magnet' | 'mine' | 'air'>>;
+type LimitedAmmo = Pick<Ammo, 'slag' | 'hammer'> & Partial<Omit<Ammo, 'bolt' | 'slag' | 'hammer'>>;
 
 export interface BattleCheckpoint {
   version: 1;
@@ -180,6 +180,7 @@ export class Battle {
 
   setAim(change: Partial<Aim>): void {
     if (this.phase !== 'aim') return;
+    if (change.fuse !== undefined) this.aim.fuse = Math.min(5, Math.max(1, Math.round(change.fuse)));
     if (change.angle !== undefined) this.aim.angle = Math.max(5, Math.min(87, change.angle));
     if (change.power !== undefined) this.aim.power = Math.max(10, Math.min(100, change.power));
     if (change.direction !== undefined) {
@@ -205,6 +206,10 @@ export class Battle {
     this.active.vx = this.aim.direction * 190;
     this.active.vy = -320;
     this.effects.push({ type: 'jump' });
+  }
+
+  skip(): void {
+    if (this.phase === 'aim') this.settle('Ход пропущен');
   }
 
   fire(): boolean {
@@ -248,7 +253,14 @@ export class Battle {
           this.mines.push({ x, y: Math.min(this.projectile.y, this.terrain.surface(x)), armsAt: this.turn + 1 });
           this.settle('Мина установлена');
         } else {
-          this.explode(this.projectile, this.projectile.weapon);
+          if (this.projectile.weapon === 'toaster') {
+            for (const offset of [-57, 0, 57]) {
+              const x = this.projectile.x + offset;
+              if (x >= 0 && x < this.arena.width) {
+                this.explode({ x, y: offset === 0 ? this.projectile.y : this.terrain.surface(x) - 8 }, 'toaster');
+              }
+            }
+          } else this.explode(this.projectile, this.projectile.weapon);
           this.settle('Разбираем завалы');
         }
       } else if (result === 'miss') {

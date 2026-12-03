@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { Battle, BOOST_COST, MAX_TURNS, MOVE_BUDGET, type Mode } from './game/battle';
 import { SUPPLY_INTERVAL } from './game/arena-items';
 import { MATCH_KEY, MatchSlot } from './game/battle-save';
-import { AI_DIFFICULTIES, ARENAS, ART_ASSETS, TEAMS, WEAPONS, WEAPON_IDS, type Arena, type Difficulty, type Direction, type WeaponId } from './game/content';
+import { arenaWithSquads, AI_DIFFICULTIES, ARENAS, ART_ASSETS, TEAMS, WEAPONS, WEAPON_IDS, type Arena, type Difficulty, type Direction, type WeaponId } from './game/content';
 import { Field } from './game/field';
 import {
   AD_REWARD, CASE_PRICE, DUPLICATE_REFUND, FIGHT_REWARD, PROFILE_KEY, RARITIES, SKINS,
@@ -24,6 +24,7 @@ const dialogContents = byId('dialog-content');
 const dialogClose = byId<HTMLButtonElement>('dialog-close');
 const turnCaption = byId('turn-caption');
 const controls = byId('battle-controls');
+const squadSelect = byId<HTMLSelectElement>('squad-select');
 const arenaSelect = byId<HTMLSelectElement>('arena-select');
 const difficultySelect = byId<HTMLSelectElement>('difficulty-select');
 const resumeButton = byId<HTMLButtonElement>('resume-match');
@@ -215,7 +216,7 @@ function handoff(battle: Battle): void {
 
 function startNew(mode: Mode): void {
   const difficulty = mode === 'ai' ? difficultySelect.value as Difficulty : 'normal';
-  enterBattle(new Battle(mode, selectedArena(), Math.random, difficulty));
+  enterBattle(new Battle(mode, arenaWithSquads(selectedArena(), Number(squadSelect.value)), Math.random, difficulty));
 }
 
 function requestNew(mode: Mode): void {
@@ -240,6 +241,7 @@ function enterBattle(battle: Battle, resume = false): void {
   checkpointAt = -Infinity;
   checkpointPhase = '';
   arenaSelect.value = battle.arena.id;
+  squadSelect.value = String(battle.arena.spawn[0].length);
   if (battle.mode === 'ai') difficultySelect.value = battle.difficulty;
   showArena(battle.arena);
   menu.hidden = true;
@@ -277,10 +279,15 @@ function goHome(): void {
 }
 
 function updateBattle(battle: Battle): void {
+  byId('active-robot').textContent = `Робот №${battle.activeId - (battle.activeTeam === 1 ? battle.arena.spawn[0].length : 0) + 1}`;
   checkpoint(battle);
   const enabled = field.playerCanAim;
   const team = TEAMS[battle.activeTeam];
   const ai = battle.mode === 'ai' && battle.activeTeam === 1;
+  const fuse = byId<HTMLSelectElement>('slag-fuse');
+  byId('fuse-control').hidden = battle.weapon !== 'slag';
+  fuse.disabled = !enabled;
+  fuse.value = String(battle.aim.fuse ?? 3);
   const air = battle.weapon === 'air';
   const spec = WEAPONS[battle.weapon];
   for (const [index, color] of ['copper', 'steel'].entries()) {
@@ -310,10 +317,11 @@ function updateBattle(battle: Battle): void {
   power.setAttribute('aria-label', air ? 'Цель авиаудара' : 'Сила выстрела');
   byId('power-value').textContent = air ? `${Math.round((battle.aim.power - 10) / 0.9)}%` : `${power.value}%`;
   byId('fuel').textContent = `${Math.ceil(battle.fuel / MOVE_BUDGET * 100)}%`;
-  byId('weapon-damage').textContent = `Урон до ${spec.damage}`;
+  byId('weapon-damage').textContent = `Урон до ${spec.damage}${battle.weapon === "toaster" ? " за взрыв" : ""}`;
   byId('weapon-detail').textContent = spec.hint;
   angle.disabled = power.disabled = fire.disabled = !enabled;
   angle.disabled ||= air;
+  byId<HTMLButtonElement>('skip-turn').disabled = !enabled;
   boost.disabled = !enabled || battle.fuel < BOOST_COST;
   for (const button of movementButtons) button.disabled = !enabled;
   for (const id of WEAPON_IDS) {
@@ -351,7 +359,7 @@ function help(): void {
       <div><dt>Прицел</dt><dd>Ползунок, мышь или <kbd>↑</kbd> <kbd>↓</kbd></dd></div>
       <div><dt>Разворот</dt><dd><kbd>Q</kbd></dd></div>
       <div><dt>Сила</dt><dd><kbd>−</kbd> <kbd>+</kbd></dd></div>
-      <div><dt>Оружие</dt><dd><kbd>1</kbd>–<kbd>6</kbd></dd></div>
+      <div><dt>Оружие</dt><dd><kbd>1</kbd>–<kbd>7</kbd></dd></div>
       <div><dt>Выстрел</dt><dd><kbd>Space</kbd></dd></div>
     </dl>
     <p class="fine">К авиаудару можно прицелиться касанием арены. Чтобы подобрать аирдроп, подведи робота к приземлившемуся ящику.</p>`);
@@ -492,7 +500,13 @@ dialog.addEventListener('click', event => {
 
 angle.addEventListener('input', () => changeAim({ angle: angle.valueAsNumber }));
 power.addEventListener('input', () => changeAim({ power: power.valueAsNumber }));
+byId<HTMLSelectElement>('slag-fuse').addEventListener('change', event => {
+  changeAim({ fuse: Number((event.target as HTMLSelectElement).value) });
+});
 fire.addEventListener('click', shoot);
+byId('skip-turn').addEventListener('click', () => {
+  if (field.playerCanAim) field.battle?.skip();
+});
 byId('jump').addEventListener('click', () => {
   if (field.playerCanAim) field.battle?.jump();
 });

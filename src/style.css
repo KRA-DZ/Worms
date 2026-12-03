@@ -151,8 +151,8 @@ button, select { -webkit-tap-highlight-color: transparent; }
   background: center / cover no-repeat var(--arena-background, url('/assets/yard.webp')) var(--arena-air, #714646);
   overflow: hidden;
 }
-.stage:has(.menu:not([hidden])) { min-height: 380px; }
-.stage:has(#menu:not([hidden]) #resume-match:not([hidden])) { min-height: 432px; }
+.stage:has(.menu:not([hidden])) { min-height: 410px; }
+.stage:has(#menu:not([hidden]) #resume-match:not([hidden])) { min-height: 456px; }
 #game { position: absolute; inset: 0; }
 #game canvas { display: block; image-rendering: pixelated; touch-action: none; }
 .loading {
@@ -279,7 +279,7 @@ button, select { -webkit-tap-highlight-color: transparent; }
   font-size: 0.84rem;
   font-weight: 750;
 }
-.weapons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.weapons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .gear { container-type: inline-size; }
 .weapon-damage { color: var(--amber); text-align: right; }
 .weapon-detail { color: var(--muted); font-size: 0.83rem; line-height: 1.25; min-height: 2.5em; margin-top: 6px; }
@@ -332,7 +332,7 @@ input[type='range'] { width: 100%; height: 23px; margin: 0; accent-color: var(--
 .move-actions { display: grid; grid-template-columns: 1fr 1.7fr 1fr 1fr; gap: 5px; }
 .move { padding-inline: 5px; min-width: 0; user-select: none; touch-action: none; }
 .move:disabled { opacity: 0.45; }
-.boost { grid-column: 1 / -1; color: #b6eaff; }
+.boost { grid-column: span 2; color: #b6eaff; }
 .landing-footer {
   display: flex;
   justify-content: space-between;
@@ -482,3 +482,6 @@ input[type='range'] { width: 100%; height: 23px; margin: 0; accent-color: var(--
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; }
 }
+
+.match-setup label:last-child { grid-column: 1 / -1; }
+#skip-turn { grid-column: span 2; padding: 3px 4px; font-size: 0.82rem; }

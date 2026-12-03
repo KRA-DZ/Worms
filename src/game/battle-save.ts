@@ -1,5 +1,5 @@
 import { Battle, MAX_TURNS, MOVE_BUDGET, TURN_SECONDS, type BattleCheckpoint } from './battle';
-import { AI_DIFFICULTIES, ARENAS, LIMITED_WEAPONS, WEAPONS, WEAPON_IDS, type Arena } from './content';
+import { arenaWithSquads, AI_DIFFICULTIES, ARENAS, LIMITED_WEAPONS, WEAPONS, WEAPON_IDS, type Arena } from './content';
 import { SUPPLY_INTERVAL } from './arena-items';
 
 export const MATCH_KEY = 'last-bolt.match.v1';
@@ -46,7 +46,7 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
     integer(value, -1, arena.spawn[team].length - 1)
   )) return false;
 
-  if (!Array.isArray(craters) || craters.length > MAX_TURNS || !craters.every(crater =>
+  if (!Array.isArray(craters) || craters.length > MAX_TURNS * 3 || !craters.every(crater =>
     Array.isArray(crater) && crater.length === 3 && bounded(crater[0], -72, arena.width + 72) &&
     bounded(crater[1], -1000, arena.height + 28) && bounded(crater[2], 1, 100)
   )) return false;
@@ -60,13 +60,16 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
   ))) return false;
 
   if (!bounded(aim?.angle, 5, 87) || !bounded(aim?.power, 10, 100) || !direction(aim.direction)) return false;
+  if (aim.fuse !== undefined && !integer(aim.fuse, 1, 5)) return false;
   if (!WEAPON_IDS.includes(checkpoint.weapon) || !bounded(checkpoint.wind, -46, 46)) return false;
   if (!bounded(checkpoint.remaining, 0, TURN_SECONDS) || !bounded(checkpoint.fuel, 0, MOVE_BUDGET)) return false;
   if (!bounded(checkpoint.settledFor, 0, 0.53) || !bounded(checkpoint.settlingTime, 0, 2.61)) return false;
   if (typeof checkpoint.status !== 'string' || checkpoint.status.length > 50) return false;
   if (phase !== 'projectile') return projectile === null;
   return !!projectile && projectile.shooter === activeId && projectile.weapon === checkpoint.weapon &&
-    typeof projectile.bounced === 'boolean' && bounded(projectile.age, 0, WEAPONS[projectile.weapon].fuse) &&
+    typeof projectile.bounced === 'boolean' &&
+    (projectile.fuse === undefined || (projectile.weapon === 'slag' && integer(projectile.fuse, 1, 5))) &&
+    bounded(projectile.age, 0, projectile.fuse ?? (projectile.weapon === 'slag' ? 3.2 : WEAPONS[projectile.weapon].fuse)) &&
     bounded(projectile.x, -72, arena.width + 72) && bounded(projectile.y, -1000, arena.height + 28) &&
     bounded(projectile.vx, -1000, 1000) && bounded(projectile.vy, -1000, 3000);
 }
@@ -82,7 +85,10 @@ export class MatchSlot {
       const checkpoint = JSON.parse(this.raw ?? 'null') as BattleCheckpoint | null;
       if (checkpoint?.version !== 1) return null;
       const arena = ARENAS.find(candidate => candidate.id === checkpoint.arenaId);
-      return arena && validCheckpoint(checkpoint, arena) ? Battle.resume(checkpoint, arena, random) : null;
+      const size = Array.isArray(checkpoint.robots) ? checkpoint.robots.length / 2 : 0;
+      if (!arena || ![2, 3, 4].includes(size)) return null;
+      const matchArena = arenaWithSquads(arena, size);
+      return validCheckpoint(checkpoint, matchArena) ? Battle.resume(checkpoint, matchArena, random) : null;
     } catch {
       return null;
     }

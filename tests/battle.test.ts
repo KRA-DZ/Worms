@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { arenaWithSquads, SCRAP_YARD } from '../src/game/content';
 import { Battle, MOVE_BUDGET } from '../src/game/battle';
 import { chooseShot } from '../src/game/ai';
 import { launch, predict } from '../src/game/ballistics';
@@ -67,4 +68,39 @@ describe('battle', () => {
     expect(battle.totalHp(0) + battle.totalHp(1)).toBeLessThan(200);
     expect(battle.winner).not.toBe('draw');
   });
+});
+
+it('alternates all eight robots and skips a disabled fighter in a 4v4 match', () => {
+  const battle = new Battle('local', arenaWithSquads(SCRAP_YARD, 4), () => 0.5);
+  battle.robots[2].hp = 0;
+  const order: number[] = [];
+  for (let turn = 0; turn < 8; turn++) {
+    order.push(battle.activeId);
+    battle.skip();
+    afterTurn(battle);
+  }
+  expect(order).toEqual([0, 4, 1, 5, 3, 6, 0, 7]);
+});
+
+it('applies the selected slag fuse to flight prediction and resolution', () => {
+  const battle = new Battle('local', undefined, () => 0.5);
+  battle.select('slag');
+  battle.setAim({ angle: 80, power: 90, fuse: 1 });
+  expect(battle.fire()).toBe(true);
+  const shot = battle.projectile!;
+  expect(shot.fuse).toBe(1);
+  const simulated = { ...shot };
+  expect(predict(simulated, battle.terrain, battle.robots, battle.wind)).toBe('impact');
+  expect(simulated.age).toBeCloseTo(1, 1);
+  afterTurn(battle);
+  expect(battle.terrain.craters[0].slice(0, 2)).toEqual([simulated.x, simulated.y]);
+});
+
+it('a toaster hit leaves three separate craters', () => {
+  const battle = new Battle('local', undefined, () => 0.5);
+  battle.select('toaster');
+  expect(battle.fire()).toBe(true);
+  Object.assign(battle.projectile!, { x: 550, y: battle.terrain.surface(550) - 1, vx: 0, vy: 450 });
+  battle.step();
+  expect(battle.terrain.craters.map(crater => crater[0])).toEqual([493, 550, 607]);
 });

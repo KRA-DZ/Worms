@@ -15,7 +15,7 @@ export const WEAPONS = {
   slag: {
     name: 'Шлакобомба', hint: 'Отскакивает от грунта', glyph: '◆', speed: 640,
     gravity: 1.05, wind: 0.75, radius: 73, damage: 62, charges: 2,
-    bounce: true, fuse: 3.2, color: 0x9fe0c6,
+    bounce: true, fuse: 3, color: 0x9fe0c6,
   },
   hammer: {
     name: 'Кувалда', hint: 'Большая воронка', glyph: '✦', speed: 730,
@@ -32,6 +32,11 @@ export const WEAPONS = {
     gravity: 1.1, wind: 0.5, radius: 68, damage: 68, charges: 1,
     bounce: false, fuse: 4.5, color: 0xf6a052,
   },
+  toaster: {
+    name: 'Тостер', hint: 'Рассыпает три раскалённых тоста по поверхности', glyph: '▰', speed: 570,
+    gravity: 0.9, wind: 1.1, radius: 48, damage: 48, charges: 1,
+    bounce: false, fuse: 5.2, color: 0xffac66,
+  },
   air: {
     name: 'Авиаудар', hint: 'Бьёт сверху по выбранной точке', glyph: '↓', speed: 330,
     gravity: 0.42, wind: 0.1, radius: 82, damage: 72, charges: 1,
@@ -40,7 +45,7 @@ export const WEAPONS = {
 } as const;
 
 export type WeaponId = keyof typeof WEAPONS;
-export const LIMITED_WEAPONS = ['slag', 'hammer', 'magnet', 'mine', 'air'] as const;
+export const LIMITED_WEAPONS = ['slag', 'hammer', 'magnet', 'mine', 'air', 'toaster'] as const;
 export type LimitedWeapon = typeof LIMITED_WEAPONS[number];
 export const WEAPON_IDS: readonly WeaponId[] = ['bolt', ...LIMITED_WEAPONS];
 
@@ -122,3 +127,14 @@ export const ART_ASSETS: Record<string, string> = {
   copper: 'copper.png',
   steel: 'steel.png',
 };
+
+export function arenaWithSquads(arena: Arena, size: number): Arena {
+  const extra = arena.id === 'shipyard' ? [[82, 420], [1042, 709]] : [[73, 411], [1045, 720]];
+  return {
+    ...arena,
+    spawn: [
+      [...arena.spawn[0], ...extra[0]].slice(0, size),
+      [...arena.spawn[1], ...extra[1]].slice(0, size),
+    ],
+  };
+}

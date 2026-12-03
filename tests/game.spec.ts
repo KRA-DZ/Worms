@@ -54,7 +54,7 @@ test('the battle HUD shows weapon damage, tracks a hit and announces supply drop
   await page.goto('./');
   await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();
   await expect(page.getByRole('timer', { name: 'Время хода' })).toHaveText(/^2[0-8]$/);
-  await expect(page.locator('#steel-hp')).toHaveText('200');
+  await expect(page.locator('#steel-hp')).toHaveText('400');
   await expect(page.locator('#supply-caption')).toHaveText('Аирдроп · ход 3');
   const controlsBottom = await page.locator('#battle-controls').evaluate(element => element.getBoundingClientRect().bottom + scrollY);
   expect(controlsBottom).toBeLessThanOrEqual(page.viewportSize()!.height);
@@ -70,7 +70,7 @@ test('the battle HUD shows weapon damage, tracks a hit and announces supply drop
   });
   await page.getByRole('button', { name: /Огонь/ }).click();
   await expect(page.getByRole('heading', { name: 'Ход команды «Стальные»' })).toBeVisible();
-  await expect.poll(async () => Number(await page.locator('#steel-hp').textContent())).toBeLessThan(200);
+  await expect.poll(async () => Number(await page.locator('#steel-hp').textContent())).toBeLessThan(400);
   await page.getByRole('button', { name: 'Начать ход' }).click();
   await page.getByRole('button', { name: /Огонь/ }).click();
   await expect(page.getByRole('heading', { name: 'Ход команды «Медные»' })).toBeVisible();

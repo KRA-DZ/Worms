@@ -8,7 +8,7 @@ interface Choice {
   weapon: WeaponId;
   score: number;
 }
-const scarcity: Record<WeaponId, number> = { bolt: 0, slag: 10, hammer: 17, magnet: 7, mine: 9, air: 23 };
+const scarcity: Record<WeaponId, number> = { bolt: 0, slag: 10, hammer: 17, magnet: 7, mine: 9, air: 23, toaster: 15 };
 
 export function chooseShot(battle: Battle): Choice {
   const shooter = battle.active;

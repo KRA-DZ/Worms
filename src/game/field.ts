@@ -1,3 +1,4 @@
+import { drawWeapon } from './weapon-art';
 import Phaser from 'phaser';
 import { ROBOT_HEIGHT, STEP, airPower, launch, predict, type Point } from './ballistics';
 import { Battle, TURN_SECONDS } from './battle';
@@ -299,18 +300,17 @@ export class Field extends Phaser.Scene {
       const y = Math.round(robot.y - bob);
       const texture = robot.team === 0 && this.robotSkin ? this.robotTexture(this.robotSkin) : TEAMS[robot.team].sprite;
       if (sprite.texture.key !== texture) sprite.setTexture(texture);
-      sprite.setPosition(x, y).setFlipX(robot.facing === -1);
+      const tilt = walking ? Math.sin(time * 0.02) * 0.06 : Math.max(-0.2, Math.min(0.2, robot.vx / 1100));
+      sprite.setPosition(x, y).setFlipX(robot.facing === -1).setRotation(tilt);
       const color = teamColors[robot.team];
       const angle = isActive ? battle.aim.angle * Math.PI / 180 : 0.12;
       const startX = x + robot.facing * 10;
       const startY = y - 24;
-      const endX = startX + robot.facing * Math.cos(angle) * 24;
-      const endY = startY - Math.sin(angle) * 24;
+      const weapon = isActive ? battle.weapon : 'bolt';
       const barrel = (robot.team === 0 ? this.weaponSkin?.tint : undefined) ??
-        (isActive ? WEAPONS[battle.weapon].color : color);
-      graphics.lineStyle(10, 0x211c23, 1).lineBetween(startX, startY, endX, endY);
-      graphics.lineStyle(6, barrel, 1).lineBetween(startX, startY - 1, endX, endY - 1);
-      graphics.fillStyle(0x28252c).fillRect(Math.round(endX) - 2, Math.round(endY) - 4, 4, 7);
+        (isActive ? WEAPONS[weapon].color : color);
+      const rotation = robot.facing === 1 ? -angle : Math.PI + angle;
+      drawWeapon(graphics, weapon, startX + robot.facing * 12, startY, rotation, barrel, 3);
 
       if (!this.battle) return;
       graphics.fillStyle(0x24212a, 0.9).fillRect(x - 21, y - 55, 42, 7);
@@ -350,7 +350,7 @@ export class Field extends Phaser.Scene {
 
     if (this.playerCanAim) {
       const { active, aim, weapon, terrain, wind } = battle;
-      const key = [Math.round(active.x / 2), Math.round(active.y / 2), aim.angle, aim.power, aim.direction, weapon, wind, terrain.revision].join(',');
+      const key = [Math.round(active.x / 2), Math.round(active.y / 2), aim.angle, aim.power, aim.direction, aim.fuse, weapon, wind, terrain.revision].join(',');
       if (key !== this.aimKey) {
         this.aimKey = key;
         this.aimTrail = [];
@@ -376,8 +376,8 @@ export class Field extends Phaser.Scene {
       }
       const color = WEAPONS[weapon].color;
       this.trail.forEach((point, index) => graphics.fillStyle(color, (index + 1) * 0.06).fillRect(point.x - 2, point.y - 2, 4, 4));
-      graphics.fillStyle(0x201c24).fillRect(x - 6, y - 6, 12, 12);
-      graphics.fillStyle(color).fillRect(x - 4, y - 4, 8, 8);
+      const { vx, vy } = battle.projectile;
+      drawWeapon(graphics, weapon, x, y, weapon === 'slag' || weapon === 'mine' ? time * 0.012 : Math.atan2(vy, vx), color, 2);
     }
 
     for (const particle of this.sparks) {
