@@ -177,7 +177,7 @@ export class Field extends Phaser.Scene {
       (item.kind === 'ammo' || battle.active.hp < 100) &&
       Math.abs(item.x - battle.active.x) < Math.min(115, battle.fuel + 20)
     );
-    if (supply && elapsed < 5) {
+    if (supply && elapsed < 3 && Math.abs(supply.y - battle.active.y) < 70) {
       const dx = supply.x - battle.active.x;
       battle.moveDirection = Math.abs(dx) < 14 ? 0 : dx < 0 ? -1 : 1;
       return;
@@ -335,7 +335,7 @@ export class Field extends Phaser.Scene {
       const x = Math.round(supply.x);
       const y = Math.round(supply.y);
       const color = supply.kind === 'ammo' ? 0xffcc75 : 0x9fe0c6;
-      if (supply.y < battle.terrain.surface(supply.x)) {
+      if (supply.y < battle.terrain.surface(supply.x, supply.y)) {
         graphics.lineStyle(2, 0xf2e5d7, 0.8);
         graphics.lineBetween(x - 17, y - 37, x - 8, y - 20);
         graphics.lineBetween(x + 17, y - 37, x + 8, y - 20);

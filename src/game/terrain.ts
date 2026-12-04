@@ -24,6 +24,13 @@ export class Terrain {
       const top = Math.floor(y / arena.cellSize);
       for (let row = top; row < this.rows; row++) this.cells[row * this.columns + column] = 1;
     }
+    for (const [left, top, right, bottom] of arena.platforms ?? []) {
+      const firstColumn = Math.floor(left / arena.cellSize);
+      const lastColumn = Math.ceil(right / arena.cellSize);
+      for (let row = Math.floor(top / arena.cellSize); row < Math.ceil(bottom / arena.cellSize); row++) {
+        this.cells.fill(1, row * this.columns + firstColumn, row * this.columns + lastColumn);
+      }
+    }
   }
 
   cell(column: number, row: number): number {
@@ -36,10 +43,12 @@ export class Terrain {
     return this.cell(Math.floor(x / size), Math.floor(y / size)) === 1;
   }
 
-  surface(x: number): number {
+  surface(x: number, fromY = 0): number {
     const size = this.arena.cellSize;
     const column = Math.floor(x / size);
-    for (let row = 0; row < this.rows; row++) {
+    let row = Math.max(0, Math.floor(fromY / size));
+    while (this.cell(column, row - 1) && this.cell(column, row)) row--;
+    for (; row < this.rows; row++) {
       if (this.cell(column, row)) return row * size;
     }
     return this.arena.height;

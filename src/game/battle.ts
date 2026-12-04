@@ -1,7 +1,7 @@
 import { LIMITED_WEAPONS, SCRAP_YARD, WEAPONS, WEAPON_IDS, type Arena, type Difficulty, type Direction, type Team, type WeaponId } from './content';
 import { STEP, ROBOT_HEIGHT, advanceShot, damageAt, launch, type Aim, type Point, type Shot } from './ballistics';
 import { Terrain, type Crater } from './terrain';
-import { MINE_TRIGGER, REPAIR_HP, SUPPLY_INTERVAL, type Mine, type Supply } from './arena-items';
+import { MINE_TRIGGER, REPAIR_HP, SUPPLY_INTERVAL, toasterImpacts, type Mine, type Supply } from './arena-items';
 
 export const TURN_SECONDS = 28;
 export const MOVE_BUDGET = 170;
@@ -250,16 +250,11 @@ export class Battle {
       if (result === 'impact') {
         if (this.projectile.weapon === 'mine') {
           const x = Math.max(12, Math.min(this.arena.width - 12, this.projectile.x));
-          this.mines.push({ x, y: Math.min(this.projectile.y, this.terrain.surface(x)), armsAt: this.turn + 1 });
+          this.mines.push({ x, y: Math.min(this.projectile.y, this.terrain.surface(x, this.projectile.y)), armsAt: this.turn + 1 });
           this.settle('Мина установлена');
         } else {
           if (this.projectile.weapon === 'toaster') {
-            for (const offset of [-57, 0, 57]) {
-              const x = this.projectile.x + offset;
-              if (x >= 0 && x < this.arena.width) {
-                this.explode({ x, y: offset === 0 ? this.projectile.y : this.terrain.surface(x) - 8 }, 'toaster');
-              }
-            }
+            for (const impact of toasterImpacts(this.projectile, this.terrain)) this.explode(impact, 'toaster');
           } else this.explode(this.projectile, this.projectile.weapon);
           this.settle('Разбираем завалы');
         }
@@ -302,7 +297,7 @@ export class Battle {
   private stepMines(): void {
     for (let index = this.mines.length - 1; index >= 0; index--) {
       const mine = this.mines[index];
-      const floor = this.terrain.surface(mine.x);
+      const floor = this.terrain.surface(mine.x, mine.y);
       mine.y = Math.min(floor, mine.y + 240 * STEP);
       if (mine.y >= this.arena.height) {
         this.mines.splice(index, 1);
@@ -319,10 +314,10 @@ export class Battle {
     const robot = this.active;
     for (let index = this.supplies.length - 1; index >= 0; index--) {
       const supply = this.supplies[index];
-      let floor = this.terrain.surface(supply.x);
+      let floor = this.terrain.surface(supply.x, supply.y);
       if (supply.y < floor) {
         supply.x = Math.max(18, Math.min(this.arena.width - 18, supply.x + this.wind * 0.17 * STEP));
-        floor = this.terrain.surface(supply.x);
+        floor = this.terrain.surface(supply.x, supply.y);
         supply.y = Math.min(floor, supply.y + 132 * STEP);
       }
       if (supply.y >= this.arena.height) {

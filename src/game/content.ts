@@ -50,9 +50,9 @@ export type LimitedWeapon = typeof LIMITED_WEAPONS[number];
 export const WEAPON_IDS: readonly WeaponId[] = ['bolt', ...LIMITED_WEAPONS];
 
 export const AI_DIFFICULTIES = {
-  easy: { name: 'Лёгкая', angleStep: 12, powerStep: 13, angleError: 10, powerError: 12 },
-  normal: { name: 'Обычная', angleStep: 8, powerStep: 9, angleError: 3, powerError: 3 },
-  hard: { name: 'Сложная', angleStep: 5, powerStep: 6, angleError: 1, powerError: 1 },
+  easy: { name: 'Лёгкая', angleStep: 12, powerStep: 13, angleError: 20, powerError: 22 },
+  normal: { name: 'Обычная', angleStep: 8, powerStep: 9, angleError: 9, powerError: 11 },
+  hard: { name: 'Сложная', angleStep: 5, powerStep: 6, angleError: 4, powerError: 5 },
 } as const;
 export type Difficulty = keyof typeof AI_DIFFICULTIES;
 
@@ -64,6 +64,8 @@ export interface Arena {
   readonly height: number;
   readonly cellSize: number;
   readonly horizon: ReadonlyArray<readonly [number, number]>;
+  readonly platforms?: ReadonlyArray<readonly [left: number, top: number, right: number, bottom: number]>;
+  readonly extraSpawn?: readonly [readonly number[], readonly number[]];
   readonly spawn: readonly [readonly number[], readonly number[]];
   readonly palette: {
     readonly air: string;
@@ -120,7 +122,28 @@ export const SHIPYARD: Arena = {
   },
 };
 
-export const ARENAS: readonly Arena[] = [SCRAP_YARD, SHIPYARD];
+export const DRY_DOCK: Arena = {
+  ...SHIPYARD,
+  id: 'dry-dock',
+  name: 'Сухой док',
+  horizon: [
+    [0, 360], [140, 360], [228, 400], [304, 464], [396, 510],
+    [464, 510], [536, 568], [584, 568], [656, 510],
+    [724, 510], [816, 464], [892, 400], [980, 360], [1120, 360],
+  ],
+  platforms: [[304, 348, 488, 372], [632, 348, 816, 372]],
+  spawn: [[188, 376], [932, 744]],
+  extraSpawn: [[84, 260], [1036, 860]],
+  palette: {
+    air: '#203c49',
+    edge: ['#ffcc91', '#9c8063', '#5a534f'],
+    rock: ['#464850', '#55565c', '#625952', '#3e434d'],
+    steel: ['#345760', '#3e6971', '#598387', '#2c4955'],
+    seam: '#292f38',
+  },
+};
+
+export const ARENAS: readonly Arena[] = [SCRAP_YARD, SHIPYARD, DRY_DOCK];
 export const ART_ASSETS: Record<string, string> = {
   yard: 'yard.webp',
   shipyard: 'shipyard.webp',
@@ -129,7 +152,7 @@ export const ART_ASSETS: Record<string, string> = {
 };
 
 export function arenaWithSquads(arena: Arena, size: number): Arena {
-  const extra = arena.id === 'shipyard' ? [[82, 420], [1042, 709]] : [[73, 411], [1045, 720]];
+  const extra = arena.extraSpawn ?? (arena.id === 'shipyard' ? [[82, 420], [1042, 709]] : [[73, 411], [1045, 720]]);
   return {
     ...arena,
     spawn: [

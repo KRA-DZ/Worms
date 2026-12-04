@@ -1,7 +1,7 @@
 import { airPower, damageAt, launch, predict, type Aim } from './ballistics';
 import type { Battle } from './battle';
 import { AI_DIFFICULTIES, WEAPON_IDS, type Direction, type WeaponId } from './content';
-import { MINE_TRIGGER } from './arena-items';
+import { MINE_TRIGGER, toasterImpacts } from './arena-items';
 
 interface Choice {
   aim: Aim;
@@ -22,13 +22,16 @@ export function chooseShot(battle: Battle): Choice {
     const outcome = predict(shot, battle.terrain, battle.robots, battle.wind);
     if (outcome !== 'impact') return;
     const distance = Math.min(...enemies.map(robot => Math.hypot(robot.x - shot.x, robot.y - 18 - shot.y)));
-    const ground = weapon === 'mine' ? battle.terrain.surface(shot.x) : shot.y;
-    const impact = { x: shot.x, y: weapon === 'mine' ? ground - 7 : ground };
+    const ground = weapon === 'mine' ? battle.terrain.surface(shot.x, shot.y) : shot.y;
+    const impacts = weapon === 'toaster' ? toasterImpacts(shot, battle.terrain)
+      : [{ x: shot.x, y: weapon === 'mine' ? ground - 7 : ground }];
     let score = -distance * 0.18 - scarcity[weapon];
     for (const robot of battle.robots) {
       if (robot.hp <= 0) continue;
       const mineReach = weapon !== 'mine' || (Math.abs(robot.x - shot.x) <= MINE_TRIGGER && Math.abs(ground - robot.y) < 22);
-      const damage = mineReach ? Math.min(robot.hp, damageAt(impact, robot, weapon)) : 0;
+      const damage = mineReach
+        ? Math.min(robot.hp, impacts.reduce((total, point) => total + damageAt(point, robot, weapon), 0))
+        : 0;
       score += robot.team === shooter.team ? -damage * 1.75 : damage + (damage >= robot.hp ? 24 : 0);
     }
     if (score > best.score) best = { aim, weapon, score };
@@ -50,7 +53,7 @@ export function chooseShot(battle: Battle): Choice {
       }
     }
   }
-  if (battle.difficulty === 'easy') return best;
+  if (battle.difficulty !== 'hard' || !Number.isFinite(best.score)) return best;
   const coarse = best;
   const angleRange = coarse.weapon === 'air' ? 0 : 4;
   for (let angle = Math.max(5, coarse.aim.angle - angleRange); angle <= Math.min(87, coarse.aim.angle + angleRange); angle += 2) {

@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { DRY_DOCK } from '../src/game/content';
 import { BOOST_COST, Battle, MOVE_BUDGET } from '../src/game/battle';
 import { airPower } from '../src/game/ballistics';
 
@@ -91,4 +92,20 @@ it('uses the existing movement budget for a directed rocket boost', () => {
   for (let tick = 0; tick < 30; tick++) battle.step();
   expect(battle.active.x).toBeGreaterThan(x + 25);
   expect(battle.active.y).toBeLessThan(y - 50);
+});
+
+it('keeps items below a dry dock platform on the lower floor', () => {
+  const battle = new Battle('local', DRY_DOCK, () => 0.5);
+  const x = 444;
+  const floor = battle.terrain.surface(x, 420);
+  expect(battle.terrain.surface(x)).toBe(348);
+  expect(floor).toBe(508);
+  battle.mines.push({ x, y: floor - 2, armsAt: 2 });
+  battle.supplies.push({ x, y: floor - 1, kind: 'repair' });
+  battle.step();
+  expect(battle.mines[0].y).toBe(floor);
+  expect(battle.supplies[0].y).toBe(floor);
+
+  battle.terrain.carve(x, 349, 22);
+  expect(battle.terrain.surface(x)).toBe(floor);
 });
