@@ -18,7 +18,16 @@ export const SPRITES = {
   terrain: 'terrain_grain',
 } as const;
 
-export const weaponSprite = (weapon: WeaponId): string => 'weapon_' + weapon;
+const weaponArtwork: Partial<Record<WeaponId, string>> = {
+  prism: 'chameleon',
+  frost: 'snow_globe',
+  bolt: 'squid',
+  scarab: 'tomato',
+  cluster: 'gramophone',
+  hammer: 'donkey',
+};
+
+export const weaponSprite = (weapon: WeaponId): string => 'weapon_' + (weaponArtwork[weapon] ?? weapon);
 export const projectileSprite = (weapon: WeaponId): string => 'projectile_' + weapon;
 export const blastSprite = (weapon: WeaponId): string => 'blast_' + weapon;
 export const arenaBackdrop = (arena: Arena): string => 'background_' + (arena.landscape ?? arena.background);

@@ -344,7 +344,8 @@ export class Field extends Phaser.Scene {
       const skinTint = robot.team === 0 ? this.weaponSkin?.tint : teamColors[1];
       const heldTexture = weapon === 'bolt' && skinTint !== undefined ? this.recolorTexture(base, skinTint) : base;
       const rotation = robot.facing === 1 ? -angle : Math.PI + angle;
-      held.setTexture(heldTexture).setDisplaySize(41, 20)
+      held.setTexture(heldTexture);
+      held.setScale(Math.min(41 / held.width, 26 / held.height))
         .setPosition(startX + robot.facing * 12, startY).setRotation(rotation).setFlipY(robot.facing === -1);
 
       if (!this.battle) return;
