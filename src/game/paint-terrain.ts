@@ -4,6 +4,10 @@ export function paintTerrain(context: CanvasRenderingContext2D, terrain: Terrain
   const { columns, rows, arena } = terrain;
   const { palette, cellSize } = arena;
   context.clearRect(0, 0, arena.width, arena.height);
+  if (terrain.originalLandscape) {
+    paintLandscapeTerrain(context, terrain, terrain.originalLandscape);
+    return;
+  }
   for (let row = 0; row < rows; row++) {
     for (let column = 0; column < columns; column++) {
       if (!terrain.cell(column, row)) continue;
@@ -24,6 +28,43 @@ export function paintTerrain(context: CanvasRenderingContext2D, terrain: Terrain
 
       context.fillStyle = color;
       context.fillRect(x, y, cellSize, cellSize);
+    }
+  }
+}
+
+function paintLandscapeTerrain(context: CanvasRenderingContext2D, terrain: Terrain, original: Uint8Array): void {
+  const { columns, rows, arena } = terrain;
+  const { palette, cellSize } = arena;
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) {
+      const material = terrain.cell(column, row);
+      if (!material) continue;
+      const grain = Math.abs((column * 83492791 ^ row * 19349663) % 17);
+      const above = terrain.cell(column, row - 1);
+      const left = terrain.cell(column - 1, row);
+      const below = terrain.cell(column, row + 1);
+      const naturalAbove = original[(row - 1) * columns + column];
+      let color: string;
+      if (material === 2) {
+        const course = Math.floor(row / 4);
+        const offset = column + course % 2 * 4;
+        const block = Math.floor(offset / 8);
+        const joint = row % 4 === 3 || offset % 8 === 7;
+        color = joint ? palette.seam : palette.steel[(block * 7 + course * 3) % palette.steel.length];
+        if (!above) color = palette.steel[1];
+        else if (!below || !left) color = palette.steel[3];
+      } else {
+        const stratum = Math.floor((row + column * 0.29) / 7);
+        const facet = Math.floor((column - stratum * 3) / 12);
+        const shade = Math.abs(stratum * 7 + facet * 3 + (grain === 0 ? 1 : 0));
+        color = palette.rock[shade % palette.rock.length];
+        if (!above && !naturalAbove) color = palette.edge[0];
+        else if (above && !original[(row - 2) * columns + column] && naturalAbove === 1) color = palette.edge[1];
+        else if (!below || !left) color = palette.seam;
+        else if (!above) color = palette.rock[1];
+      }
+      context.fillStyle = color;
+      context.fillRect(column * cellSize, row * cellSize, cellSize, cellSize);
     }
   }
 }

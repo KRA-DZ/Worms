@@ -4,6 +4,7 @@ import { ROBOT_HEIGHT, STEP, airPower, launch, predict, type Point } from './bal
 import { Battle, TURN_SECONDS } from './battle';
 import { chooseShot } from './ai';
 import { AI_DIFFICULTIES, ARENAS, ART_ASSETS, TEAMS, WEAPONS, type Arena } from './content';
+import { paintLandscape } from './landscape-background';
 import { paintTerrain } from './paint-terrain';
 import type { Skin } from './profile';
 import type { Sound } from './sound';
@@ -96,7 +97,13 @@ export class Field extends Phaser.Scene {
     this.displayBattle = battle;
     this.scale.setGameSize(arena.width, arena.height);
     this.cameras.main.setBackgroundColor(arena.palette.air);
-    this.back.setTexture(arena.background).setDisplaySize(arena.width, arena.height);
+    const backdrop = arena.landscape ? arena.id : arena.background;
+    if (arena.landscape && !this.textures.exists(backdrop)) {
+      const texture = this.textures.createCanvas(backdrop, arena.width, arena.height)!;
+      paintLandscape(texture.context, arena);
+      texture.refresh();
+    }
+    this.back.setTexture(backdrop).setDisplaySize(arena.width, arena.height);
     if (this.ground.width !== arena.width || this.ground.height !== arena.height) {
       this.ground.setSize(arena.width, arena.height);
       this.groundImage.setSizeToFrame();

@@ -1,11 +1,22 @@
-import type { Arena } from './content';
+import type { Arena, TerrainPoint } from './content';
 
 export type Crater = readonly [x: number, y: number, radius: number];
+
+function contains(outline: readonly TerrainPoint[], x: number, y: number): boolean {
+  let inside = false;
+  for (let index = 0, previous = outline.length - 1; index < outline.length; previous = index++) {
+    const [x0, y0] = outline[previous];
+    const [x1, y1] = outline[index];
+    if ((y0 > y) !== (y1 > y) && x < x0 + (x1 - x0) * (y - y0) / (y1 - y0)) inside = !inside;
+  }
+  return inside;
+}
 
 export class Terrain {
   readonly columns: number;
   readonly rows: number;
   readonly cells: Uint8Array;
+  readonly originalLandscape?: Uint8Array;
   readonly craters: Crater[] = [];
   revision = 0;
 
@@ -13,23 +24,44 @@ export class Terrain {
     this.columns = Math.ceil(arena.width / arena.cellSize);
     this.rows = Math.ceil(arena.height / arena.cellSize);
     this.cells = new Uint8Array(this.columns * this.rows);
-    let segment = 0;
-
-    for (let column = 0; column < this.columns; column++) {
-      const x = column * arena.cellSize;
-      while (x > arena.horizon[segment + 1][0]) segment++;
-      const [x0, y0] = arena.horizon[segment];
-      const [x1, y1] = arena.horizon[segment + 1];
-      const y = y0 + (y1 - y0) * (x - x0) / (x1 - x0);
-      const top = Math.floor(y / arena.cellSize);
-      for (let row = top; row < this.rows; row++) this.cells[row * this.columns + column] = 1;
-    }
+    this.fillHorizon(arena.horizon);
     for (const [left, top, right, bottom] of arena.platforms ?? []) {
       const firstColumn = Math.floor(left / arena.cellSize);
       const lastColumn = Math.ceil(right / arena.cellSize);
       for (let row = Math.floor(top / arena.cellSize); row < Math.ceil(bottom / arena.cellSize); row++) {
         this.cells.fill(1, row * this.columns + firstColumn, row * this.columns + lastColumn);
       }
+    }
+    const size = arena.cellSize;
+    for (const { material, outline } of arena.regions ?? []) {
+      const left = Math.max(0, Math.floor(Math.min(...outline.map(([x]) => x)) / size));
+      const right = Math.min(this.columns, Math.ceil(Math.max(...outline.map(([x]) => x)) / size));
+      const top = Math.max(0, Math.floor(Math.min(...outline.map(([, y]) => y)) / size));
+      const bottom = Math.min(this.rows, Math.ceil(Math.max(...outline.map(([, y]) => y)) / size));
+      for (let row = top; row < bottom; row++) {
+        for (let column = left; column < right; column++) {
+          if (contains(outline, (column + 0.5) * size, (row + 0.5) * size)) {
+            this.cells[row * this.columns + column] = material;
+          }
+        }
+      }
+    }
+    if (arena.landscape) this.originalLandscape = this.cells.slice();
+  }
+
+  private fillHorizon(horizon: Arena['horizon']): void {
+    if (!horizon) return;
+    const { cellSize } = this.arena;
+    let segment = 0;
+
+    for (let column = 0; column < this.columns; column++) {
+      const x = column * cellSize;
+      while (x > horizon[segment + 1][0]) segment++;
+      const [x0, y0] = horizon[segment];
+      const [x1, y1] = horizon[segment + 1];
+      const y = y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+      const top = Math.floor(y / cellSize);
+      for (let row = top; row < this.rows; row++) this.cells[row * this.columns + column] = 1;
     }
   }
 
@@ -40,7 +72,7 @@ export class Terrain {
 
   solid(x: number, y: number): boolean {
     const size = this.arena.cellSize;
-    return this.cell(Math.floor(x / size), Math.floor(y / size)) === 1;
+    return this.cell(Math.floor(x / size), Math.floor(y / size)) !== 0;
   }
 
   surface(x: number, fromY = 0): number {

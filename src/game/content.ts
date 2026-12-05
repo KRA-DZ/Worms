@@ -1,3 +1,5 @@
+import { CITADEL, SKY_ISLANDS } from './landscape-arenas';
+
 export type Team = 0 | 1;
 export type Direction = -1 | 1;
 
@@ -56,6 +58,12 @@ export const AI_DIFFICULTIES = {
 } as const;
 export type Difficulty = keyof typeof AI_DIFFICULTIES;
 
+export type TerrainPoint = readonly [x: number, y: number];
+export interface TerrainRegion {
+  readonly material: 0 | 1 | 2;
+  readonly outline: readonly TerrainPoint[];
+}
+
 export interface Arena {
   readonly id: string;
   readonly name: string;
@@ -63,7 +71,9 @@ export interface Arena {
   readonly width: number;
   readonly height: number;
   readonly cellSize: number;
-  readonly horizon: ReadonlyArray<readonly [number, number]>;
+  readonly horizon?: readonly TerrainPoint[];
+  readonly regions?: readonly TerrainRegion[];
+  readonly landscape?: 'islands' | 'citadel';
   readonly platforms?: ReadonlyArray<readonly [left: number, top: number, right: number, bottom: number]>;
   readonly extraSpawn?: readonly [readonly number[], readonly number[]];
   readonly spawn: readonly [readonly number[], readonly number[]];
@@ -143,7 +153,7 @@ export const DRY_DOCK: Arena = {
   },
 };
 
-export const ARENAS: readonly Arena[] = [SCRAP_YARD, SHIPYARD, DRY_DOCK];
+export const ARENAS: readonly Arena[] = [SCRAP_YARD, SHIPYARD, DRY_DOCK, SKY_ISLANDS, CITADEL];
 export const ART_ASSETS: Record<string, string> = {
   yard: 'yard.webp',
   shipyard: 'shipyard.webp',

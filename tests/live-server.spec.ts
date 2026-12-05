@@ -43,9 +43,12 @@ test('Go Live can open the ready game from files in the repository checkout', as
     await expect(page.locator('html')).toHaveAttribute('data-live-reload', 'on');
     await expect(page.getByRole('heading', { name: 'БОЙ ЗА СВАЛКУ' })).toBeVisible();
     await expect(page.locator('#menu')).toHaveCSS('background-image', /linear-gradient/);
-    await page.getByLabel('Арена', { exact: true }).selectOption('dry-dock');
+    const arena = testInfo.project.name === 'desktop'
+      ? { id: 'moss-citadel', name: 'Мшистая цитадель' }
+      : { id: 'sky-islands', name: 'Небесные острова' };
+    await page.getByLabel('Арена', { exact: true }).selectOption(arena.id);
     await page.getByRole('button', { name: 'Играть против ИИ' }).click();
-    await expect(page.locator('#arena-name')).toHaveText('Сухой док');
+    await expect(page.locator('#arena-name')).toHaveText(arena.name);
     await expect(page.getByRole('timer', { name: 'Время хода' })).toHaveText(/^2[0-8]$/);
     expect(sourceRequests).toEqual([]);
     expect(errors).toEqual([]);
