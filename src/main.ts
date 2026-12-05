@@ -2,8 +2,8 @@ import Phaser from 'phaser';
 import { Battle, BOOST_COST, MAX_TURNS, MOVE_BUDGET, type Mode } from './game/battle';
 import { SUPPLY_INTERVAL } from './game/arena-items';
 import { MATCH_KEY, MatchSlot } from './game/battle-save';
-import { acceptsFuse, arenaWithSquads, targetsFromAbove, AI_DIFFICULTIES, ARENAS, ART_ASSETS, TEAMS, WEAPONS, WEAPON_IDS, type Arena, type Difficulty, type Direction, type WeaponId } from './game/content';
-import { paintWeaponIcon } from './game/weapon-art';
+import { acceptsFuse, arenaWithSquads, targetsFromAbove, AI_DIFFICULTIES, ARENAS, TEAMS, WEAPONS, WEAPON_IDS, type Arena, type Difficulty, type Direction, type WeaponId } from './game/content';
+import { arenaBackdrop, IMAGE_FILES, SPRITES, weaponSprite } from './config/assets';
 import { Field } from './game/field';
 import {
   AD_REWARD, CASE_PRICE, DUPLICATE_REFUND, FIGHT_REWARD, PROFILE_KEY, RARITIES, SKINS,
@@ -17,6 +17,11 @@ import './style.css';
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
 }
+
+const copperArt = assetUrl(IMAGE_FILES[SPRITES.copper]);
+byId<HTMLImageElement>('brand-robot').src = copperArt;
+byId<HTMLLinkElement>('game-icon').href = copperArt;
+document.documentElement.style.setProperty('--menu-robot', `url("${assetUrl(IMAGE_FILES[SPRITES.steel])}")`);
 
 const menu = byId('menu');
 const title = byId('dialog-title');
@@ -65,8 +70,7 @@ const weaponButtons = Object.fromEntries(WEAPON_IDS.map((id, index) => {
   button.title = `${WEAPONS[id].name} · ${WEAPONS[id].hint}`;
   button.style.setProperty('--weapon-color', `#${WEAPONS[id].color.toString(16).padStart(6, '0')}`);
   button.innerHTML = `<span class="weapon-name"><strong>${WEAPONS[id].name}</strong></span>
-    <span class="weapon-meta"><canvas class="weapon-icon" aria-hidden="true"></canvas><span class="ammo"></span><kbd>${weaponKeys[index]}</kbd></span>`;
-  paintWeaponIcon(button.querySelector('canvas')!, id);
+    <span class="weapon-meta"><img class="weapon-icon" src="${assetUrl(IMAGE_FILES[weaponSprite(id)])}" alt="" /><span class="ammo"></span><kbd>${weaponKeys[index]}</kbd></span>`;
   button.addEventListener('click', () => selectWeapon(id));
   byId('weapons').append(button);
   return [id, button];
@@ -186,7 +190,7 @@ function showArena(arena: Arena): void {
   byId('arena-name').textContent = arena.name;
   const stage = byId('game').parentElement!;
   stage.style.aspectRatio = `${arena.width} / ${arena.height}`;
-  stage.style.setProperty('--arena-background', `url("${assetUrl(ART_ASSETS[arena.background])}")`);
+  stage.style.setProperty('--arena-background', `url("${assetUrl(IMAGE_FILES[arenaBackdrop(arena)])}")`);
   stage.style.setProperty('--arena-air', arena.palette.air);
 }
 
@@ -266,7 +270,6 @@ function enterBattle(battle: Battle, resume = false): void {
 function goHome(): void {
   if (field.battle) checkpoint(field.battle, true);
   const arena = selectedArena();
-  field.menu(arena);
   showArena(arena);
   refreshSaveMenu();
   closeDialog();
@@ -278,6 +281,7 @@ function goHome(): void {
   supplyCaption.hidden = true;
   byId('pause-button').hidden = true;
   byId('match-mode').textContent = '';
+  field.menu(arena);
   syncPause();
   (savedBattle ? resumeButton : byId('play-ai')).focus();
 }
@@ -395,7 +399,7 @@ function renderCollection(message = ''): void {
   const odds = RARITIES.map(rarity => `<span style="--rarity:${rarity.color}">${rarity.name} <strong>${rarity.chance}%</strong></span>`).join('');
   showDialog('collection', 'Коллекция', `
     <div class="case">
-      <span class="case-art" aria-hidden="true">▣</span>
+      <img class="case-art" src="${assetUrl(IMAGE_FILES[SPRITES.case])}" alt="" />
       <div><h3>Ящик со свалки</h3><span class="fine">Твой баланс <strong class="accent">${profile.credits} ◆</strong></span></div>
       <button class="button primary" data-action="case" type="button" ${profile.credits < CASE_PRICE || adPending ? 'disabled' : ''}>Открыть · ${CASE_PRICE} ◆</button>
     </div>

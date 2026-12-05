@@ -1,13 +1,13 @@
 import type Phaser from 'phaser';
 import type { Point, Shot } from './ballistics';
 import { WEAPONS, type WeaponId } from './content';
-import { accents, drawWeapon } from './weapon-art';
+import { accents } from './weapon-art';
 
 export type BlastAnimation = Point & { weapon: WeaponId; age: number; origin?: Point };
 export const BLAST_DURATION = 0.62;
 
 export function drawShot(
-  graphics: Phaser.GameObjects.Graphics, shot: Shot, trail: readonly Point[], origin: Point,
+  graphics: Phaser.GameObjects.Graphics, sprite: Phaser.GameObjects.Image, shot: Shot, trail: readonly Point[], origin: Point,
 ): void {
   const { x, y, vx, vy, weapon, age } = shot;
   const color = WEAPONS[weapon].color;
@@ -15,7 +15,7 @@ export function drawShot(
   if (weapon === 'prism') {
     graphics.lineStyle(12, color, 0.35).lineBetween(origin.x, origin.y, x, y);
     graphics.lineStyle(3, accent, 0.92).lineBetween(origin.x, origin.y, x, y);
-    graphics.fillStyle(accent).fillCircle(x, y, 4);
+    sprite.setDisplaySize(16, 16).setRotation(Math.atan2(vy, vx));
     return;
   }
   if (weapon === 'scarab') {
@@ -25,7 +25,7 @@ export function drawShot(
       graphics.lineBetween(x + offset, y, x + offset + stride, y + 8);
     }
     graphics.fillStyle(accent, 0.6).fillCircle(x - Math.sign(vx) * 12, y + 4, 3);
-    drawWeapon(graphics, weapon, x, y, vx > 0 ? 0 : Math.PI, color, 2.4);
+    sprite.setDisplaySize(25, 25).setFlipX(vx < 0);
     return;
   }
   trail.forEach((point, index) => {
@@ -53,7 +53,8 @@ export function drawShot(
   if (weapon === 'stamp') graphics.lineStyle(2, accent, 0.72).strokeRect(x - 15, y - 16, 30, 32);
   if (weapon === 'frost') graphics.lineStyle(2, accent, 0.6).strokeCircle(x, y, 9 + Math.sin(age * 18) * 2);
   if (weapon === 'cluster') graphics.fillStyle(accent, 0.65).fillCircle(x, y, 5 + Math.sin(age * 28) * 3);
-  drawWeapon(graphics, weapon, x, y, rotation, color, weapon === 'stamp' ? 3.3 : 2);
+  const size = weapon === 'stamp' ? 37 : 26;
+  sprite.setDisplaySize(size, size).setRotation(rotation);
 }
 
 export function drawBlast(graphics: Phaser.GameObjects.Graphics, blast: BlastAnimation): void {

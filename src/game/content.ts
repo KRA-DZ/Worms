@@ -4,8 +4,8 @@ export type Team = 0 | 1;
 export type Direction = -1 | 1;
 
 export const TEAMS = [
-  { name: 'Медные', color: '#ffc34c', short: 'МД', sprite: 'copper' },
-  { name: 'Стальные', color: '#83d7f0', short: 'СТ', sprite: 'steel' },
+  { name: 'Медные', color: '#ffc34c', short: 'МД' },
+  { name: 'Стальные', color: '#83d7f0', short: 'СТ' },
 ] as const;
 
 export const WEAPONS = {
@@ -187,13 +187,6 @@ export const DRY_DOCK: Arena = {
 };
 
 export const ARENAS: readonly Arena[] = [SCRAP_YARD, SHIPYARD, DRY_DOCK, SKY_ISLANDS, CITADEL];
-export const ART_ASSETS: Record<string, string> = {
-  yard: 'yard.webp',
-  shipyard: 'shipyard.webp',
-  copper: 'copper.png',
-  steel: 'steel.png',
-};
-
 export function arenaWithSquads(arena: Arena, size: number): Arena {
   const extra = arena.extraSpawn ?? (arena.id === 'shipyard' ? [[82, 420], [1042, 709]] : [[73, 411], [1045, 720]]);
   return {

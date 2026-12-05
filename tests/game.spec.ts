@@ -139,7 +139,7 @@ test('the expanded arsenal exposes new controls, icons and keyboard shortcuts', 
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('./');
   await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();
-  await expect(page.locator('#weapons button canvas')).toHaveCount(12);
+  await expect(page.locator('#weapons button img')).toHaveCount(12);
   await page.getByRole('button', { name: /Криосфера/ }).click();
   await expect(page.locator('#slag-fuse')).toBeVisible();
   await expect(page.locator('#slag-fuse')).toHaveValue('2');

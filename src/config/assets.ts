@@ -1,0 +1,36 @@
+import { WEAPON_IDS, type Arena, type WeaponId } from '../game/content';
+
+function spriteFile(name: string): string {
+  return `sprites/${name}.png`;
+}
+
+export const SPRITES = {
+  copper: 'robot_copper',
+  steel: 'robot_steel',
+  ammo: 'crate_ammo',
+  repair: 'crate_repair',
+  case: 'crate_case',
+  parachute: 'parachute',
+  mineIdle: 'mine_idle',
+  mineArmed: 'mine_armed',
+  turn: 'turn_marker',
+  target: 'target_marker',
+  terrain: 'terrain_grain',
+} as const;
+
+export const weaponSprite = (weapon: WeaponId): string => 'weapon_' + weapon;
+export const projectileSprite = (weapon: WeaponId): string => 'projectile_' + weapon;
+export const blastSprite = (weapon: WeaponId): string => 'blast_' + weapon;
+export const arenaBackdrop = (arena: Arena): string => 'background_' + (arena.landscape ?? arena.background);
+
+export const IMAGE_FILES = Object.fromEntries([
+  ...Object.values(SPRITES),
+  'background_yard', 'background_shipyard', 'background_islands', 'background_citadel',
+  ...WEAPON_IDS.map(weaponSprite),
+  ...WEAPON_IDS.map(projectileSprite),
+].map(key => [key, spriteFile(key)]));
+
+export const BLAST_FRAMES = WEAPON_IDS.map(weapon => {
+  const key = blastSprite(weapon);
+  return { key, file: spriteFile(key), frameWidth: 64, frameHeight: 64 };
+});

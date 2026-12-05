@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 
 test('Go Live can open the ready game from files in the repository checkout', async ({ page }, testInfo) => {
   const mount = testInfo.project.name === 'desktop' ? '' : '/Worms';
+  if (!mount) await page.setViewportSize({ width: 1366, height: 768 });
   // Live Server inserts its reload script at the first literal closing body tag.
   const [entry, game] = (await Promise.all([
     readFile('index.html', 'utf8'),
@@ -50,6 +51,18 @@ test('Go Live can open the ready game from files in the repository checkout', as
     await page.getByRole('button', { name: 'Играть против ИИ' }).click();
     await expect(page.locator('#arena-name')).toHaveText(arena.name);
     await expect(page.getByRole('timer', { name: 'Время хода' })).toHaveText(/^2[0-8]$/);
+    const sprites = await page.locator('#weapons button img').evaluateAll(icons =>
+      icons.map(icon => {
+        const image = icon as HTMLImageElement;
+        return image.naturalWidth === 64 && image.naturalHeight === 32 && image.src.startsWith('data:image/png;');
+      }));
+    expect(sprites).toEqual(Array(12).fill(true));
+    const fits = await page.locator('#game canvas').evaluate(canvas => {
+      const field = canvas.parentElement!.getBoundingClientRect();
+      const bounds = canvas.getBoundingClientRect();
+      return bounds.left >= field.left - 1 && bounds.right <= field.right + 1;
+    });
+    expect(fits).toBe(true);
     expect(sourceRequests).toEqual([]);
     expect(errors).toEqual([]);
   } finally {

@@ -10,10 +10,11 @@ const types = {
   '.woff2': 'font/woff2',
 };
 const assets = Object.fromEntries(await Promise.all(
-  (await readdir(resolve(dist, 'assets')))
+  (await readdir(resolve(dist, 'assets'), { recursive: true }))
     .filter(filename => Object.hasOwn(types, extname(filename)))
     .sort()
-    .map(async filename => {
+    .map(async path => {
+      const filename = path.replaceAll('\\', '/');
       const bytes = await readFile(resolve(dist, 'assets', filename));
       return [filename, `data:${types[extname(filename)]};base64,${bytes.toString('base64')}`];
     }),
