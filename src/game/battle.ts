@@ -23,7 +23,8 @@ export interface Robot extends Point {
 }
 
 export type Effect =
-  | { type: 'shot' | 'bounce' | 'jump' }
+  | { type: 'shot' | 'bounce' }
+  | { type: 'jump'; backflip?: boolean }
   | { type: 'blast'; x: number; y: number; weapon: WeaponId; origin?: Point }
   | { type: 'damage'; x: number; y: number; value: number }
   | { type: 'supply'; x: number; y: number; text: string }
@@ -199,11 +200,12 @@ export class Battle {
     this.setAim({ angle: this.aim.angle });
   }
 
-  jump(): void {
+  jump(backflip = false): void {
     if (this.phase !== 'aim' || this.fuel < 22 || !this.grounded(this.active)) return;
     this.fuel -= 22;
-    this.active.vy = -218;
-    this.effects.push({ type: 'jump' });
+    this.active.vx = this.active.facing * (backflip ? -115 : 95);
+    this.active.vy = backflip ? -255 : -218;
+    this.effects.push({ type: 'jump', backflip });
   }
 
   boost(): void {

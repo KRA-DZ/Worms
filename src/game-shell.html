@@ -36,7 +36,7 @@
         <span id="match-mode" class="match-mode"></span>
       </div>
       <div class="stage">
-        <div id="game" aria-label="Поле боя"></div>
+        <div id="game" tabindex="-1" aria-label="Поле боя"></div>
         <div id="loading" class="loading" role="status">Загрузка арены…</div>
         <div id="menu" class="menu" hidden>
           <div class="menu-content">
@@ -55,37 +55,34 @@
             </div>
           </div>
         </div>
-        <div id="turn-caption" class="turn-caption" hidden><span id="turn-label"></span><span id="active-robot"></span><span id="wind"></span></div>
+        <div id="turn-caption" class="turn-caption" hidden><span id="turn-label"></span><span id="active-robot"></span><span id="wind" role="img"><i></i><b></b></span></div>
         <div id="supply-caption" class="supply-caption" hidden></div>
       </div>
 
-        <aside class="gear" aria-label="Арсенал">
-          <div class="control-caption gear-caption"><span>Арсенал</span><span id="weapon-damage" class="weapon-damage"></span></div>
-          <div id="weapons" class="weapons"></div>
-          <div class="weapon-inspector"><img id="weapon-preview" alt="" /><div id="weapon-detail" class="weapon-detail"></div></div>
-        </aside>
-      <section id="battle-controls" class="controls" aria-label="Управление боем" hidden>
-        <div class="settings">
-          <label class="dial"><span>Угол <output id="angle-value">34°</output></span><input id="angle" aria-label="Угол выстрела" type="range" min="5" max="87" value="34" /></label>
-          <label class="dial"><span><span id="power-title">Сила</span><output id="power-value">64%</output></span><input id="power" aria-label="Сила выстрела" type="range" min="10" max="100" value="64" /></label>
-          <label id="fuse-control" class="dial" hidden>Таймер взрывателя
-            <select id="slag-fuse"><option value="1">1 секунда</option><option value="2">2 секунды</option><option value="3" selected>3 секунды</option><option value="4">4 секунды</option><option value="5">5 секунд</option></select>
-          </label>
-        </div>
-        <button id="fire" class="button primary fire" type="button"><span aria-hidden="true">✦</span> Огонь <kbd>Space</kbd></button>
-        <div class="motion">
-          <div class="control-caption">Запас хода <span id="fuel">100%</span></div>
-          <div class="move-actions">
-            <button id="move-left" class="chip move" aria-label="Двигаться влево" type="button"><span class="triangle left" aria-hidden="true"></span></button>
-            <button id="jump" class="chip move" aria-label="Прыжок" type="button">Прыжок</button>
-            <button id="move-right" class="chip move" aria-label="Двигаться вправо" type="button"><span class="triangle" aria-hidden="true"></span></button>
-            <button id="flip" class="chip move" aria-label="Развернуться" type="button">↺</button>
-            <button id="boost" class="chip move boost" type="button" aria-label="Реактивный рывок">Рывок</button>
-            <button id="skip-turn" type="button" class="text-button" aria-label="Пропустить ход">Пропуск</button>
+      <section id="battle-controls" hidden aria-label="Управление боем">
+        <div class="field-pad">
+          <button id="pad-toggle" type="button" aria-label="Пульт движения" aria-expanded="false">✥</button>
+          <div id="pad" hidden>
+            <button id="move-left" aria-label="Двигаться влево">◂</button>
+            <button id="jump" aria-label="Прыжок">↑</button>
+            <button id="move-right" aria-label="Двигаться вправо">▸</button>
+            <button id="flip" aria-label="Сальто назад">↶</button>
+            <button id="boost" aria-label="Реактивный рывок">⇝</button>
+            <button id="skip-turn" aria-label="Пропустить ход">⇥</button>
           </div>
         </div>
+        <div class="loadout">
+          <div id="inventory" inert aria-label="Арсенал">
+            <div id="weapons" class="weapons"></div>
+          </div>
+          <label id="fuse-control" hidden title="Таймер взрывателя">◷
+            <select id="slag-fuse" aria-label="Таймер взрывателя"><option value="1">1 с</option><option value="2">2 с</option><option value="3">3 с</option><option value="4">4 с</option><option value="5">5 с</option></select>
+          </label>
+          <button id="inventory-toggle" type="button" aria-controls="inventory" aria-expanded="false">
+            <img id="weapon-preview" alt="" /><span id="current-ammo"></span>
+          </button>
+        </div>
       </section>
-
       <footer id="landing-footer" class="landing-footer">
         <span class="keyboard-hint"><kbd>A</kbd> <kbd>D</kbd> Ходьба <kbd>Space</kbd> Выстрел</span>
         <button class="text-button" id="footer-help" type="button">Как играть</button>

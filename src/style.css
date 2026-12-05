@@ -485,48 +485,6 @@ input[type='range'] { width: 100%; height: 23px; margin: 0; accent-color: var(--
 .match-setup label:last-child { grid-column: 1 / -1; }
 #skip-turn { grid-column: span 2; padding: 3px 4px; font-size: 0.82rem; }
 
-@media (min-width: 851px) {
-  .shell:has(#battle-controls:not([hidden])) {
-    width: min(1320px, calc(100% - 32px), calc( (100dvh - 270px) * 1.7778 + 334px));
-  }
-  .frame:has(#battle-controls:not([hidden])) {
-    display: grid; grid-template-columns: minmax(0,1fr) clamp(272px,26vw,348px);
-    grid-template-areas: "score score" "field arsenal" "controls arsenal";
-  }
-  .match-strip { grid-area: score; }
-  .stage { grid-area: field; align-self: start; }
-  .gear { grid-area: arsenal; }
-  .controls { grid-area: controls; grid-template-columns: minmax(90px,1fr) minmax(75px,.58fr) minmax(118px,1fr); align-content: end; }
-}
-@media (max-width: 850px) {
-  .gear { padding: 7px 9px; }
-  .gear-caption { margin-bottom: 4px; }
-  .weapons { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 4px; }
-  .gear .weapon { min-height: 52px; padding: 2px; }
-  .gear .weapon strong { font-size: .71rem; }
-  .weapon-icon { width: 44px; height: 22px; }
-  .weapon-detail { margin-top: 4px; }
-  .controls { grid-template-columns: minmax(0,1fr) minmax(0,.65fr) minmax(0,1fr); }
-}
-@media (max-width: 630px) {
-  .controls { grid-template-columns: repeat(2,minmax(0,1fr)); }
-}
-
-#weapon-preview { display: none; }
-@media (min-width: 851px) {
-  .gear { display: flex; flex-direction: column; }
-  .gear .weapons { flex: 1; }
-  .gear .weapon-icon { width: min(74px,85%); height: 36px; }
-  .gear .weapon strong { font-size: .79rem; }
-  .weapon-inspector {
-    display: flex; align-items: center; gap: 12px; min-height: 65px;
-    margin-top: 10px; padding: 8px; border-top: 1px solid #62564d;
-    background: #222126;
-  }
-  #weapon-preview { display: block; width: 78px; height: 39px; object-fit: contain; image-rendering: pixelated; }
-  .weapon-detail { margin: 0; }
-}
-
 .menu { overflow-y: auto; align-items: safe center; }
 .team-styles { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
 .team-style { width: 145px; padding: 6px; border-top: 3px solid var(--team); border-radius: 4px; background: #251f25ed; text-align: center; }
@@ -534,3 +492,53 @@ input[type='range'] { width: 100%; height: 23px; margin: 0; accent-color: var(--
 .team-style div { display: flex; align-items: center; justify-content: space-between; }
 .team-style button { padding: 0; width: 34px; min-height: 44px; color: white; background: transparent; border: 0; font-size: 1.6rem; cursor: pointer; }
 .team-style span { font-size: .75rem; }
+
+/* The field owns the viewport. HUD islands have their own hit areas. */
+body { overflow: hidden; }
+.shell, .shell:has(#battle-controls:not([hidden])), .frame, .stage {
+  width: 100vw; height: 100vh; height: 100dvh; margin: 0; padding: 0;
+  border: 0; border-radius: 0; box-shadow: none;
+}
+.stage:has(.menu:not([hidden])), .stage:has(#menu:not([hidden]) #resume-match:not([hidden])) { min-height: 0; }
+.masthead { position: fixed; top: max(12px,env(safe-area-inset-top)); inset-inline: 14px; z-index: 4; pointer-events: none; }
+.masthead button { pointer-events: auto; }
+.in-battle .masthead { left: auto; }
+.in-battle .brand, .in-battle #collection-button, .in-battle #help-button, .in-battle #sound-button { display: none; }
+.menu { padding-block: 76px 54px; }
+.landing-footer { position: absolute; bottom: 0; inset-inline: 0; background: transparent; border: 0; }
+.match-strip { display: none; }
+.in-battle .match-strip {
+  position: fixed; display: block; top: max(12px,env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  min-height: 0; border: 1px solid #fff3; border-radius: 10px; padding: 4px 10px;
+  background: #19161de0; z-index: 2; pointer-events: none;
+}
+.match-strip .map-label,.match-strip .match-mode,.squad span { display: none; }
+.squad { align-items: center; }
+.squad progress { display: block; width: clamp(24px,6vw,86px); height: 7px; border-radius: 3px; }
+.match-score { gap: 7px; }
+.turn-caption { position: fixed; inset: auto auto max(18px,env(safe-area-inset-bottom)) 50%; transform: translateX(-50%); pointer-events:none; }
+#active-robot, #turn-label, #supply-caption { display: none; }
+#wind { display:flex; align-items:center; gap:4px; background:#211c25ba; border-radius:18px; padding:5px 10px; }
+#wind i { width:var(--length); height:7px; background:repeating-linear-gradient(105deg,#ffc76a 0 3px,transparent 3px 6px); transform:scaleX(var(--dir)); animation:gust var(--speed) linear infinite; }
+#wind:has(i[hidden]) { display:none; }
+@keyframes gust { to { background-position:6px 0; } }
+.field-pad,.loadout { position:fixed; z-index:3; bottom:max(14px,env(safe-area-inset-bottom)); }
+.field-pad { left:max(14px,env(safe-area-inset-left)); }
+.loadout { right:max(14px,env(safe-area-inset-right)); display:flex; align-items:end; gap:6px; }
+.field-pad button,#inventory-toggle,#fuse-control { color:#fff1d2; background:#211c26cf; border:1px solid #fff4; border-radius:9px; }
+.field-pad button { width:40px;height:40px;touch-action:none; }
+#pad { position:absolute; bottom:48px; left:0; display:grid;grid-template-columns:repeat(3,40px);gap:3px; }
+#pad #skip-turn { grid-column:auto; font-size:1rem; }
+#inventory-toggle { position:relative; width:76px;height:60px;border-bottom:3px solid #ffc34c; }
+#weapon-preview { width:52px;height:43px;object-fit:contain;image-rendering:pixelated; }
+#current-ammo,.weapon .ammo { position:absolute;right:4px;bottom:2px; color:white;background:#211c25d9;border-radius:4px;padding:1px 3px;font:bold 11px monospace; }
+#inventory { position:absolute;right:0;bottom:70px;width:min(304px,calc(100vw - 28px));padding:8px;
+  background:#211b24e8;border:1px solid #fff4;border-radius:12px;box-shadow:0 6px 26px #18121d66;
+  visibility:hidden;opacity:0;transform:translateY(12px);transition:transform .16s,opacity .16s,visibility .16s; }
+#inventory.open { visibility:visible;opacity:1;transform:none; }
+.weapons { grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; }
+.weapon { height:49px;min-height:0;padding:2px;position:relative; }
+.weapon-icon { width:100%;height:39px;object-fit:contain; }
+#fuse-control { padding:5px; }
+#fuse-control select { background:#211c26;color:white;border:0; }
+@media (prefers-reduced-motion: reduce) { #wind i { animation:none; } }

@@ -22,6 +22,10 @@ export class CharacterPose {
     this.facing = robot.facing;
   }
 
+  backflip(facing: number): void {
+    this.spinRate = -facing * 7;
+  }
+
   update(robot: Robot, terrain: Terrain, walking: boolean, dt: number) {
     const grounded = robot.vy === 0;
     const distance = Math.abs(robot.x - this.x);

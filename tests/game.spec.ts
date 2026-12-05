@@ -1,4 +1,16 @@
-import { test, expect, type Locator } from '@playwright/test';
+import { test, expect, type Page, type Locator } from '@playwright/test';
+
+const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('last-bolt.match.v1')!));
+async function choose(page: Page, name: string) {
+  await page.locator('#inventory-toggle').click();
+  await page.getByRole('button', { name, exact: true }).click();
+  await expect(page.locator('#inventory-toggle')).toHaveAttribute('aria-expanded', 'false');
+}
+async function fire(page: Page) {
+  await page.keyboard.down('Space');
+  await page.waitForTimeout(300);
+  await page.keyboard.up('Space');
+}
 
 test('local match starts, changes weapons, fires and hands over control', async ({ page }) => {
   const errors: string[] = [];
@@ -8,16 +20,16 @@ test('local match starts, changes weapons, fires and hands over control', async 
   await expect(page.getByRole('heading', { name: 'БОЙ ЗА СВАЛКУ' })).toBeVisible();
   await press(page.getByRole('button', { name: 'Вдвоём на одном экране' }));
   await expect(page.locator('#turn-label')).toHaveText('Ход 1 · Медные');
-  await press(page.getByRole('button', { name: /Шлакобомба/ }));
-  await expect(page.getByRole('button', { name: /Шлакобомба/ })).toHaveAttribute('aria-pressed', 'true');
-  await press(page.getByRole('button', { name: /Огонь/ }));
+  await choose(page, 'Шлакобомба');
+  await expect(page.locator('#inventory-toggle')).toHaveAttribute('title', 'Шлакобомба');
+  await fire(page);
   await expect(page.getByRole('heading', { name: 'Ход команды «Стальные»' })).toBeVisible();
   await page.reload();
   await press(page.getByRole('button', { name: 'Продолжить бой' }));
   await expect(page.getByRole('heading', { name: 'Ход команды «Стальные»' })).toBeVisible();
   await press(page.getByRole('button', { name: 'Начать ход' }));
   await expect(page.locator('#turn-label')).toHaveText('Ход 2 · Стальные');
-  await expect(page.getByRole('button', { name: /Огонь/ })).toBeEnabled();
+  await expect(page.locator('#inventory-toggle')).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   expect(errors).toEqual([]);
 });
@@ -29,17 +41,13 @@ test('shipyard and AI difficulty survive reload and an abandoned replacement pro
   await expect(page.locator('#arena-name')).toHaveText('Старая верфь');
   await page.getByLabel('Сложность ИИ').selectOption({ label: 'Сложная' });
   await page.getByRole('button', { name: 'Играть против ИИ' }).click();
-  const aim = page.getByRole('slider', { name: 'Угол выстрела' });
-  await aim.evaluate((slider: HTMLInputElement) => {
-    slider.value = '59';
-    slider.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-  await expect(page.locator('#angle-value')).toHaveText('59°');
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(async () => (await saved(page)).aim.angle).toBe(36);
   await page.reload();
   await page.getByRole('button', { name: 'Продолжить бой' }).click();
   await expect(page.locator('#arena-name')).toHaveText('Старая верфь');
   await expect(page.locator('#match-mode')).toHaveText('ИИ · сложная');
-  await expect(page.locator('#angle-value')).toHaveText('59°');
+  await expect.poll(async () => (await saved(page)).aim.angle).toBe(36);
 
   await page.getByRole('button', { name: 'Пауза' }).click();
   await page.getByRole('button', { name: 'Сохранить и выйти' }).click();
@@ -49,30 +57,25 @@ test('shipyard and AI difficulty survive reload and an abandoned replacement pro
   await expect(page.getByRole('button', { name: 'Продолжить бой' })).toBeVisible();
 });
 
-test('the battle HUD shows weapon damage, tracks a hit and announces supply drops', async ({ page }) => {
+test('the fullscreen battle supports an air strike, team health and supply drops', async ({ page }) => {
   if (test.info().project.name === 'desktop') await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('./');
   await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();
   await expect(page.getByRole('timer', { name: 'Время хода' })).toHaveText(/^2[0-8]$/);
   await expect(page.locator('#steel-hp')).toHaveText('400');
   await expect(page.locator('#supply-caption')).toHaveText('Аирдроп · ход 3');
-  const controlsBottom = await page.locator('#battle-controls').evaluate(element => element.getBoundingClientRect().bottom + scrollY);
-  expect(controlsBottom).toBeLessThanOrEqual(page.viewportSize()!.height);
-  await page.getByRole('button', { name: 'Реактивный рывок' }).click();
-  await expect(page.locator('#fuel')).toHaveText('68%');
-
-  await page.getByRole('button', { name: /Авиаудар/ }).click();
-  await expect(page.locator('#weapon-damage')).toHaveText('Урон до 72');
-  await expect(page.getByRole('slider', { name: 'Угол выстрела' })).toBeDisabled();
-  await page.getByRole('slider', { name: 'Цель авиаудара' }).evaluate((slider: HTMLInputElement) => {
-    slider.value = '86';
-    slider.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-  await page.getByRole('button', { name: /Огонь/ }).click();
+  const viewport = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+  const canvas = page.locator('#game canvas');
+  const box = await canvas.boundingBox();
+  expect([box?.x,box?.y,box?.width,box?.height]).toEqual([0,0,...viewport]);
+  await page.keyboard.press('e');
+  await expect.poll(async () => (await saved(page)).fuel).toBe(114);
+  await choose(page, 'Авиаудар');
+  await canvas.click({ position: { x: viewport[0]*.5,y: viewport[1]*.4 } });
   await expect(page.getByRole('heading', { name: 'Ход команды «Стальные»' })).toBeVisible();
-  await expect.poll(async () => Number(await page.locator('#steel-hp').textContent())).toBeLessThan(400);
+  await expect.poll(async () => (await saved(page)).ammo[0].air).toBe(0);
   await page.getByRole('button', { name: 'Начать ход' }).click();
-  await page.getByRole('button', { name: /Огонь/ }).click();
+  await fire(page);
   await expect(page.getByRole('heading', { name: 'Ход команды «Медные»' })).toBeVisible();
   await expect(page.locator('#supply-caption')).toHaveText('Аирдроп · 1 на арене');
 });
@@ -107,7 +110,7 @@ test('AI responds and play can be paused and resumed', async ({ page }) => {
   await page.getByRole('button', { name: 'Пауза' }).click();
   await expect(page.getByRole('heading', { name: 'Пауза' })).toBeVisible();
   await page.getByRole('button', { name: 'Продолжить' }).click();
-  await page.getByRole('button', { name: /Огонь/ }).click();
+  await fire(page);
   await expect(page.locator('#turn-label')).toHaveText('Ход ИИ');
   await expect(page.locator('#turn-label')).toHaveText('Ход 3 · Медные', { timeout: 12_000 });
 });
@@ -140,18 +143,39 @@ test('the expanded arsenal exposes new controls, icons and keyboard shortcuts', 
   await page.goto('./');
   await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();
   await expect(page.locator('#weapons button img')).toHaveCount(12);
-  await page.getByRole('button', { name: /Криосфера/ }).click();
-  await expect(page.locator('#slag-fuse')).toBeVisible();
+  await choose(page, 'Криосфера');
   await expect(page.locator('#slag-fuse')).toHaveValue('2');
-  await page.getByRole('button', { name: /Скарабей/ }).click();
-  await expect(page.getByRole('slider', { name: 'Угол выстрела' })).toBeDisabled();
+  await choose(page, 'Скарабей');
+  await expect(page.locator('#slag-fuse')).toBeHidden();
   await page.keyboard.press('z');
-  await expect(page.getByRole('button', { name: /Призма/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('slider', { name: 'Угол выстрела' })).toHaveAttribute('min', '0');
+  await expect(page.locator('#inventory-toggle')).toHaveAttribute('title', 'Призма');
   await page.keyboard.press('x');
-  await expect(page.getByRole('slider', { name: 'Цель обелиска' })).toBeEnabled();
-  await page.getByRole('button', { name: /Огонь/ }).click();
-  await expect(page.getByRole('button', { name: /Обелиск/ })).toContainText('0 зар.');
+  await expect(page.locator('#inventory-toggle')).toHaveAttribute('title', 'Обелиск');
+  await fire(page);
+  await expect.poll(async () => (await saved(page)).ammo[0].stamp).toBe(0);
   await expect(page.getByRole('heading', { name: 'Ход команды «Стальные»' })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('dragging inspects the map without firing; right click opens inventory and release fires', async ({ page }) => {
+  await page.goto('./');
+  await page.locator('#play-local').click();
+  const view = page.viewportSize()!;
+  const x = view.width * .66, y = view.height * .45;
+  await page.mouse.move(x, y);
+  await page.mouse.wheel(0, -180);
+  await page.mouse.down();
+  await page.mouse.move(x - 100, y + 20, { steps: 6 });
+  await page.mouse.up();
+  await page.mouse.click(x, y, { button: 'right' });
+  await expect(page.locator('#inventory-toggle')).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: 'Криосфера', exact: true }).click();
+  await expect(page.locator('#inventory-toggle')).toHaveAttribute('aria-expanded', 'false');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForTimeout(600);
+  expect((await saved(page)).phase).toBe('aim');
+  await page.mouse.up();
+  await expect.poll(async () => (await saved(page)).ammo[0].frost).toBe(0);
+  expect((await saved(page)).aim.power).toBeGreaterThan(40);
 });

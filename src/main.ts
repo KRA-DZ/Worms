@@ -1,6 +1,6 @@
 import { CHARACTERS, CHARACTER_IDS, DEFAULT_STYLES, type CharacterId } from './game/characters';
 import Phaser from 'phaser';
-import { Battle, BOOST_COST, MAX_TURNS, MOVE_BUDGET, type Mode } from './game/battle';
+import { Battle, BOOST_COST, MAX_TURNS, type Mode } from './game/battle';
 import { SUPPLY_INTERVAL } from './game/arena-items';
 import { MATCH_KEY, MatchSlot } from './game/battle-save';
 import { acceptsFuse, arenaWithSquads, targetsFromAbove, AI_DIFFICULTIES, ARENAS, TEAMS, WEAPONS, WEAPON_IDS, type Arena, type Difficulty, type Direction, type WeaponId } from './game/content';
@@ -35,9 +35,6 @@ const squadSelect = byId<HTMLSelectElement>('squad-select');
 const arenaSelect = byId<HTMLSelectElement>('arena-select');
 const difficultySelect = byId<HTMLSelectElement>('difficulty-select');
 const resumeButton = byId<HTMLButtonElement>('resume-match');
-const angle = byId<HTMLInputElement>('angle');
-const power = byId<HTMLInputElement>('power');
-const fire = byId<HTMLButtonElement>('fire');
 const boost = byId<HTMLButtonElement>('boost');
 const supplyCaption = byId('supply-caption');
 
@@ -93,10 +90,11 @@ const weaponButtons = Object.fromEntries(WEAPON_IDS.map((id, index) => {
   const button = document.createElement('button');
   button.className = 'weapon';
   button.type = 'button';
+  button.setAttribute('aria-label', WEAPONS[id].name);
   button.title = `${WEAPONS[id].name} · ${WEAPONS[id].hint}`;
   button.style.setProperty('--weapon-color', `#${WEAPONS[id].color.toString(16).padStart(6, '0')}`);
-  button.innerHTML = `<kbd>${weaponKeys[index]}</kbd><img class="weapon-icon" src="${assetUrl(IMAGE_FILES[weaponSprite(id)])}" alt="" />
-    <strong>${WEAPONS[id].name}</strong><span class="ammo"></span>`;
+  button.innerHTML = `<img class="weapon-icon" src="${assetUrl(IMAGE_FILES[weaponSprite(id)])}" alt="" /><span class="ammo"></span>`;
+  button.title += ` · ${weaponKeys[index]}`;
   button.addEventListener('click', () => selectWeapon(id));
   byId('weapons').append(button);
   return [id, button];
@@ -112,6 +110,7 @@ const field = new Field({
     gameReady = true;
     byId('loading').hidden = true;
     menu.hidden = false;
+  document.body.classList.remove('in-battle');
     updateProfile();
     refreshSaveMenu();
     platform?.features?.LoadingAPI?.ready();
@@ -143,7 +142,7 @@ new Phaser.Game({
   width: firstArena.width,
   height: firstArena.height,
   backgroundColor: firstArena.palette.air,
-  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+  scale: { mode: Phaser.Scale.RESIZE },
   pixelArt: true,
   antialias: false,
   fps: { smoothStep: false },
@@ -173,6 +172,8 @@ function syncPause(): void {
   const battle = field.battle;
   field.paused = modal !== null || document.hidden || externalPause;
   if (field.paused) {
+    field.cancelCharge();
+    inventory(false);
     if (battle) battle.moveDirection = 0;
     sound.suspend();
   } else if (battle) {
@@ -279,6 +280,7 @@ function enterBattle(battle: Battle, resume = false): void {
   if (battle.mode === 'ai') difficultySelect.value = battle.difficulty;
   showArena(battle.arena);
   menu.hidden = true;
+  document.body.classList.add('in-battle');
   byId('landing-footer').hidden = true;
   controls.hidden = false;
   byId('score').hidden = false;
@@ -289,6 +291,7 @@ function enterBattle(battle: Battle, resume = false): void {
     ? `ИИ · ${AI_DIFFICULTIES[battle.difficulty].name.toLowerCase()}` : 'Локальный бой';
   byId('steel-name').textContent = battle.mode === 'ai' ? 'Стальные · ИИ' : TEAMS[1].name;
   field.start(battle);
+  byId('game').focus({ preventScroll: true });
   if (resume && battle.phase === 'aim') handoff(battle);
   syncPause();
 }
@@ -300,6 +303,7 @@ function goHome(): void {
   refreshSaveMenu();
   closeDialog();
   menu.hidden = false;
+  document.body.classList.remove('in-battle');
   byId('landing-footer').hidden = false;
   controls.hidden = true;
   byId('score').hidden = true;
@@ -317,13 +321,14 @@ function updateBattle(battle: Battle): void {
   checkpoint(battle);
   const enabled = field.playerCanAim;
   const team = TEAMS[battle.activeTeam];
+  byId('turn-clock').style.borderBottomColor = team.color;
   const ai = battle.mode === 'ai' && battle.activeTeam === 1;
   const fuse = byId<HTMLSelectElement>('slag-fuse');
   byId('fuse-control').hidden = !acceptsFuse(battle.weapon);
   fuse.disabled = !enabled;
   fuse.value = String(battle.aim.fuse ?? WEAPONS[battle.weapon].fuse);
-  const air = targetsFromAbove(battle.weapon);
-  const crawler = battle.weapon === 'scarab';
+
+
   const spec = WEAPONS[battle.weapon];
   for (const [index, color] of ['copper', 'steel'].entries()) {
     const team = index as 0 | 1;
@@ -338,30 +343,30 @@ function updateBattle(battle: Battle): void {
   const caption = battle.phase === 'aim' ? ai ? 'Ход ИИ' : `Ход ${battle.turn} · ${team.name}` : battle.status;
   byId('turn-label').textContent = caption;
   turnCaption.style.setProperty('--team', team.color);
-  byId('wind').textContent = Math.abs(battle.wind) < 3
-    ? 'Ветер: штиль' : `Ветер: ${battle.wind < 0 ? '←' : '→'} ${Math.round(Math.abs(battle.wind))}`;
+  const wind = byId('wind');
+  const strength = Math.round(Math.abs(battle.wind));
+  wind.querySelector('b')!.textContent = strength < 3 ? '·' : battle.wind < 0 ? '◂' : '▸';
+  wind.setAttribute('aria-label', `Ветер ${Math.round(battle.wind)}`);
+  wind.style.setProperty('--speed', `${1.4 - strength / 45}s`);
+  wind.style.setProperty('--dir', battle.wind < 0 ? '-1' : '1');
+  wind.style.setProperty('--length', `${4 + strength * .7}px`);
   const nextDrop = (Math.floor(battle.turn / SUPPLY_INTERVAL) + 1) * SUPPLY_INTERVAL;
   supplyCaption.hidden = battle.supplies.length === 0 && nextDrop > MAX_TURNS;
   supplyCaption.textContent = battle.supplies.length
     ? `Аирдроп · ${battle.supplies.length} на арене`
     : `Аирдроп · ход ${nextDrop}`;
-  angle.min = battle.weapon === 'prism' ? '0' : '5';
-  angle.value = String(Math.round(battle.aim.angle));
-  power.value = String(Math.round(battle.aim.power));
-  byId('angle-value').textContent = air ? '90°' : crawler ? '—' : `${angle.value}°`;
-  byId('power-title').textContent = air ? 'Цель' : 'Сила';
-  power.setAttribute('aria-label', battle.weapon === 'air' ? 'Цель авиаудара' : air ? 'Цель обелиска' : 'Сила выстрела');
-  byId('power-value').textContent = air ? `${Math.round((battle.aim.power - 10) / 0.9)}%` : `${power.value}%`;
-  byId('fuel').textContent = `${Math.ceil(battle.fuel / MOVE_BUDGET * 100)}%`;
-  byId('weapon-damage').textContent = `Урон до ${spec.damage}${['toaster', 'cluster', 'stamp'].includes(battle.weapon) ? ' за взрыв' : ''}`;
   const preview = byId<HTMLImageElement>('weapon-preview');
   if (preview.dataset.weapon !== battle.weapon) {
     preview.src = weaponButtons[battle.weapon].querySelector('img')!.src;
     preview.dataset.weapon = battle.weapon;
   }
-  byId('weapon-detail').textContent = `${spec.name} · ${spec.hint}`;
-  angle.disabled = power.disabled = fire.disabled = !enabled;
-  angle.disabled ||= air || crawler;
+  const toggle = byId<HTMLButtonElement>('inventory-toggle');
+  toggle.disabled = !enabled;
+  toggle.title = spec.name;
+  toggle.setAttribute('aria-label', `Арсенал · ${spec.name}`);
+  const ammo = battle.ammo[battle.activeTeam][battle.weapon];
+  byId('current-ammo').textContent = Number.isFinite(ammo) ? String(ammo) : '∞';
+  if (!enabled) inventory(false);
   byId<HTMLButtonElement>('skip-turn').disabled = !enabled;
   boost.disabled = !enabled || battle.fuel < BOOST_COST;
   for (const button of movementButtons) button.disabled = !enabled;
@@ -371,7 +376,7 @@ function updateBattle(battle: Battle): void {
     button.disabled = !enabled || count <= 0;
     button.classList.toggle('empty', count <= 0);
     button.setAttribute('aria-pressed', String(battle.weapon === id));
-    button.querySelector('.ammo')!.textContent = Number.isFinite(count) ? `${count} зар.` : '∞';
+    button.querySelector('.ammo')!.textContent = Number.isFinite(count) ? String(count) : '∞';
   }
 }
 
@@ -389,20 +394,21 @@ function closeDialog(): void {
   modal = null;
   if (dialog.open) dialog.close();
   syncPause();
+  if (field.battle) byId('game').focus({ preventScroll: true });
 }
 
 function help(): void {
   showDialog('help', 'Как играть', `
-    <p>Выбери оружие, задай угол и силу выстрела. Взрывы разрушают грунт, а урон и падения решают исход боя.</p>
+    <p>ПКМ открывает арсенал. Перетаскивай поле для обзора, колесо меняет масштаб. Взрывы разрушают грунт, а урон и падения решают исход боя.</p>
     <dl class="key-list">
       <div><dt>Ходьба</dt><dd><kbd>A</kbd> <kbd>D</kbd></dd></div>
-      <div><dt>Прыжок</dt><dd><kbd>W</kbd></dd></div>
+      <div><dt>Прыжок</dt><dd><kbd>W</kbd> / <kbd>Enter</kbd>, назад — <kbd>Backspace</kbd></dd></div>
       <div><dt>Реактивный рывок</dt><dd><kbd>E</kbd></dd></div>
-      <div><dt>Прицел</dt><dd>Ползунок, мышь или <kbd>↑</kbd> <kbd>↓</kbd></dd></div>
+      <div><dt>Прицел</dt><dd>Мышь или <kbd>↑</kbd> <kbd>↓</kbd></dd></div>
       <div><dt>Разворот</dt><dd><kbd>Q</kbd></dd></div>
-      <div><dt>Сила</dt><dd><kbd>−</kbd> <kbd>+</kbd></dd></div>
+      <div><dt>Сила</dt><dd>Удерживай ЛКМ или пробел</dd></div>
       <div><dt>Оружие</dt><dd><kbd>1</kbd>–<kbd>0</kbd> <kbd>Z</kbd> <kbd>X</kbd></dd></div>
-      <div><dt>Выстрел</dt><dd><kbd>Space</kbd></dd></div>
+      <div><dt>Выстрел</dt><dd>Отпусти ЛКМ или пробел</dd></div>
     </dl>
     <p class="fine">К авиаудару можно прицелиться касанием арены. Чтобы подобрать аирдроп, подведи робота к приземлившемуся ящику.</p>`);
 }
@@ -411,7 +417,10 @@ function pause(): void {
   if (!field.battle || field.battle.winner !== null || modal) return;
   showDialog('pause', 'Пауза', `<div class="dialog-actions">
     <button class="button primary" data-action="close" type="button">Продолжить</button>
-    <button class="button secondary" data-action="home" type="button">Сохранить и выйти</button></div>`);
+    <button class="button secondary" data-action="home" type="button">Сохранить и выйти</button></div>
+    <div class="dialog-actions"><button class="text-button" data-action="help">Управление</button>
+    <button class="text-button" data-action="sound" aria-pressed="${!profile.muted}">Звук ${profile.muted ? 'выкл' : 'вкл'}</button>
+    <button class="text-button" data-action="collection">Коллекция</button></div>`);
 }
 
 function renderCollection(message = ''): void {
@@ -452,6 +461,9 @@ function notify(message: string): void {
 function selectWeapon(id: WeaponId): void {
   const battle = field.battle;
   if (!battle || !field.playerCanAim) return;
+  field.cancelCharge();
+  inventory(false);
+  byId('game').focus({ preventScroll: true });
   battle.select(id);
   sound.play('select');
   updateBattle(battle);
@@ -464,12 +476,37 @@ function changeAim(change: Parameters<Battle['setAim']>[0]): void {
   updateBattle(battle);
 }
 
-function shoot(): void {
-  if (!field.playerCanAim || !field.battle) return;
-  sound.unlock();
-  field.battle.fire();
-  updateBattle(field.battle);
+function inventory(open: boolean): void {
+  const panel = byId('inventory');
+  panel.inert = !open;
+  panel.classList.toggle('open', open);
+  byId('inventory-toggle').setAttribute('aria-expanded', String(open));
+  if (open) field.cancelCharge();
 }
+
+function toggleInventory(): void {
+  if (field.playerCanAim) inventory(byId('inventory').inert);
+}
+byId('inventory-toggle').onclick = toggleInventory;
+byId('game').addEventListener('pointerdown', event => {
+  if (event.button === 0 && !byId('inventory').inert) {
+    inventory(false);
+    event.stopPropagation();
+  }
+}, true);
+document.addEventListener('contextmenu', event => {
+  if (!field.battle || modal) return;
+  event.preventDefault();
+  toggleInventory();
+});
+const padToggle = byId('pad-toggle');
+byId('pad').hidden = !matchMedia('(pointer: coarse)').matches;
+padToggle.setAttribute('aria-expanded', String(!byId('pad').hidden));
+padToggle.onclick = () => {
+  const pad = byId('pad');
+  pad.hidden = !pad.hidden;
+  padToggle.setAttribute('aria-expanded', String(!pad.hidden));
+};
 
 async function startRewardAd(): Promise<void> {
   if (!platform || adPending) return;
@@ -515,6 +552,13 @@ dialog.addEventListener('click', event => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]');
   if (!button || button.disabled) return;
   switch (button.dataset.action) {
+    case 'help': help(); break;
+    case 'collection': renderCollection(); break;
+    case 'sound':
+      byId('sound-button').click();
+      button.setAttribute('aria-pressed', String(!profile.muted));
+      button.textContent = profile.muted ? 'Звук выкл' : 'Звук вкл';
+      break;
     case 'close': closeDialog(); break;
     case 'home': goHome(); break;
     case 'rematch': if (field.battle) startNew(field.battle.mode); break;
@@ -540,12 +584,10 @@ dialog.addEventListener('click', event => {
   }
 });
 
-angle.addEventListener('input', () => changeAim({ angle: angle.valueAsNumber }));
-power.addEventListener('input', () => changeAim({ power: power.valueAsNumber }));
 byId<HTMLSelectElement>('slag-fuse').addEventListener('change', event => {
   changeAim({ fuse: Number((event.target as HTMLSelectElement).value) });
 });
-fire.addEventListener('click', shoot);
+
 byId('skip-turn').addEventListener('click', () => {
   if (field.playerCanAim) field.battle?.skip();
 });
@@ -556,7 +598,7 @@ boost.addEventListener('click', () => {
   if (field.playerCanAim) field.battle?.boost();
 });
 byId('flip').addEventListener('click', () => {
-  if (field.battle) changeAim({ direction: field.battle.aim.direction === 1 ? -1 : 1 });
+  if (field.playerCanAim) field.battle?.jump(true);
 });
 
 function move(direction: 0 | Direction): void {
@@ -589,42 +631,43 @@ window.addEventListener('keydown', event => {
   if (!battle || modal) return;
   if (event.code === 'Escape') {
     event.preventDefault();
-    pause();
+    if (!byId('inventory').inert) inventory(false); else pause();
     return;
   }
   if (!field.playerCanAim) return;
+  if (!byId('inventory').inert && event.code === 'Space') return;
   const target = event.target as HTMLElement;
-  const interactive = target?.closest('input, select, button');
-  const nativeKeyboardAction = interactive &&
-    ((event.code === 'Space' && target.tagName !== 'INPUT') || (target.tagName === 'INPUT' && event.code.startsWith('Arrow')));
-  if (nativeKeyboardAction) return;
+  if (target.closest('select') || (target.matches('button:focus-visible') && ['Enter','Space'].includes(event.code))) return;
   const weapon = WEAPON_IDS[weaponCodes.indexOf(event.code)];
   if (weapon) {
     event.preventDefault();
     selectWeapon(weapon);
     return;
   }
-  const codes = ['KeyA', 'KeyD', 'KeyW', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'Equal', 'Minus', 'Space'];
+  const codes = ['KeyA', 'KeyD', 'KeyW', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Backspace', 'Space'];
   if (!codes.includes(event.code)) return;
   event.preventDefault();
   switch (event.code) {
-    case 'KeyA': move(-1); break;
-    case 'KeyD': move(1); break;
-    case 'KeyW': if (!event.repeat) battle.jump(); break;
+    case 'ArrowLeft': case 'KeyA': move(-1); break;
+    case 'ArrowRight': case 'KeyD': move(1); break;
+    case 'Backspace': if (!event.repeat) battle.jump(true); break;
+    case 'Enter': case 'KeyW': if (!event.repeat) battle.jump(); break;
     case 'KeyE': if (!event.repeat) battle.boost(); break;
     case 'KeyQ': if (!event.repeat) changeAim({ direction: battle.aim.direction === 1 ? -1 : 1 }); break;
-    case 'ArrowUp': changeAim({ angle: battle.aim.angle + 2 }); break;
-    case 'ArrowDown': changeAim({ angle: battle.aim.angle - 2 }); break;
-    case 'Equal': changeAim({ power: battle.aim.power + 2 }); break;
-    case 'Minus': changeAim({ power: battle.aim.power - 2 }); break;
-    case 'Space': if (!event.repeat) shoot(); break;
+    case 'ArrowUp': case 'ArrowDown': {
+      const delta = event.code === 'ArrowUp' ? 2 : -2;
+      changeAim(targetsFromAbove(battle.weapon) ? { power: battle.aim.power + delta } : { angle: battle.aim.angle + delta });
+      break;
+    }
+    case 'Space': if (!event.repeat) field.beginCharge('key'); break;
   }
 });
 window.addEventListener('keyup', event => {
-  if ((event.code === 'KeyA' && field.battle?.moveDirection === -1) ||
-      (event.code === 'KeyD' && field.battle?.moveDirection === 1)) move(0);
+  if (event.code === 'Space') field.releaseCharge('key');
+  if ((['ArrowLeft','KeyA'].includes(event.code) && field.battle?.moveDirection === -1) ||
+      (['ArrowRight','KeyD'].includes(event.code) && field.battle?.moveDirection === 1)) move(0);
 });
-window.addEventListener('blur', () => move(0));
+window.addEventListener('blur', () => { move(0); field.cancelCharge(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && field.battle) checkpoint(field.battle, true);
   syncPause();

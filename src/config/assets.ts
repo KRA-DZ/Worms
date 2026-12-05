@@ -35,7 +35,7 @@ export const arenaBackdrop = (arena: Arena): string => 'background_' + (arena.la
 
 const spriteKeys = [
   ...Object.values(SPRITES),
-  'background_yard', 'background_shipyard', 'background_islands', 'background_citadel',
+  'background_islands', 'background_citadel',
   ...WEAPON_IDS.map(weaponSprite),
   ...WEAPON_IDS.map(projectileSprite),
 ];
@@ -43,6 +43,8 @@ const spriteKeys = [
 export const IMAGE_FILES: Record<string, string> = Object.fromEntries([
   ...spriteKeys.map(key => [key, spriteFile(key)] as const),
   ...CHARACTER_IDS.map(id => [id, `characters/${id}.png`] as const),
+  ['background_yard', 'yard.webp'],
+  ['background_shipyard', 'shipyard.webp'],
 ]);
 
 export const BLAST_FRAMES = WEAPON_IDS.map(weapon => {

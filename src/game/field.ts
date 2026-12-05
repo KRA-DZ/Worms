@@ -1,3 +1,5 @@
+import { BattleCamera } from './battle-camera';
+import { SkyLayers } from './sky-layers';
 import { CharacterPose } from './character-pose';
 import { CHARACTERS } from './characters';
 import { arenaBackdrop, BLAST_FRAMES, blastSprite, IMAGE_FILES, projectileSprite, SPRITES, weaponSprite } from '../config/assets';
@@ -36,6 +38,11 @@ export class Field extends Phaser.Scene {
   robotSkin: Skin | null = null;
   weaponSkin: Skin | null = null;
   private displayBattle!: Battle;
+  private cameraRig = new BattleCamera();
+  private sky!: SkyLayers;
+  private charge: { source: 'pointer' | 'key'; start: number; turn: number } | null = null;
+  private chargeAim: Point | null = null;
+  private gesture: { id: number; x: number; y: number; lastX: number; lastY: number; pan: boolean } | null = null;
   private back!: Phaser.GameObjects.Image;
   private ground!: Phaser.Textures.CanvasTexture;
   private groundImage!: Phaser.GameObjects.Image;
@@ -70,15 +77,13 @@ export class Field extends Phaser.Scene {
 
   create(): void {
     const arena = ARENAS[0];
-    this.back = this.add.image(0, 0, arenaBackdrop(arena)).setOrigin(0);
+    this.back = this.add.image(0, 0, arenaBackdrop(arena)).setOrigin(0).setDepth(-4);
+    this.sky = new SkyLayers(this);
     this.ground = this.textures.createCanvas('destructible-ground', arena.width, arena.height)!;
     this.groundImage = this.add.image(0, 0, this.ground.key).setOrigin(0);
     this.graphics = this.add.graphics().setDepth(3);
     this.selectArena(new Battle('local', arena));
-    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => this.pointerAim(pointer));
-    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
-      if (pointer.isDown) this.pointerAim(pointer);
-    });
+    this.bindCanvas(this.game.canvas);
     this.ui.ready();
   }
 
@@ -104,10 +109,13 @@ export class Field extends Phaser.Scene {
   private selectArena(battle: Battle): void {
     const arena = battle.arena;
     this.displayBattle = battle;
-    this.scale.getParentBounds();
-    this.scale.setGameSize(arena.width, arena.height);
+    this.cameraRig.reset(battle);
+    this.cameraRig.update(this.cameras.main, battle, !!this.battle, 0);
+
+    this.gesture = null;
+    this.cancelCharge();
     this.cameras.main.setBackgroundColor(arena.palette.air);
-    this.back.setTexture(arenaBackdrop(arena)).setDisplaySize(arena.width, arena.height);
+    this.sky.reset(arena, this.back);
     if (this.ground.width !== arena.width || this.ground.height !== arena.height) {
       this.ground.setSize(arena.width, arena.height);
       this.groundImage.setSizeToFrame();
@@ -123,7 +131,7 @@ export class Field extends Phaser.Scene {
         .setOrigin(0.5, 126 / 128).setDepth(2);
       this.weapons.push(this.add.image(0, 0, weaponSprite('bolt')).setDepth(4).setDisplaySize(41, 20));
       const text = this.add.text(0, 0, '', {
-        fontFamily: 'monospace', fontSize: '16px', fontStyle: 'bold', color: '#f5eee4',
+        fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: '#f5eee4',
         stroke: '#211923', strokeThickness: 3,
       }).setOrigin(0.5).setDepth(4);
       this.health[index] = text;
@@ -139,12 +147,79 @@ export class Field extends Phaser.Scene {
     this.draw(0);
   }
 
-  private pointerAim(pointer: Phaser.Input.Pointer): void {
+  cancelCharge(): void { this.charge = null; this.chargeAim = null; }
+
+  beginCharge(source: 'pointer' | 'key'): void {
+    if (this.playerCanAim && this.battle && !this.charge) {
+      this.charge = { source, start: performance.now(), turn: this.battle.turn };
+    }
+  }
+
+  private chargePower(): number {
+    return Math.min(100, 10 + (performance.now() - this.charge!.start) * .065);
+  }
+
+  releaseCharge(source: 'pointer' | 'key'): void {
+    if (this.charge?.source !== source) return;
+    const battle = this.battle;
+    if (battle && this.playerCanAim && battle.turn === this.charge.turn) {
+      if (!targetsFromAbove(battle.weapon)) battle.setAim({ power: this.chargePower() });
+      battle.fire();
+      this.ui.changed(battle);
+    }
+    this.cancelCharge();
+  }
+
+  private bindCanvas(canvas: HTMLCanvasElement): void {
+    const aim = (e: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = (e.clientX - rect.left) * canvas.width / rect.width;
+      const y = (e.clientY - rect.top) * canvas.height / rect.height;
+      this.chargeAim = { x, y };
+      this.pointerAim(this.cameras.main.getWorldPoint(x, y));
+    };
+    canvas.addEventListener('pointerdown', e => {
+      if (!this.battle || this.paused || e.button > 1 || this.gesture) return;
+      const pan = e.button === 1 || e.shiftKey;
+      this.gesture = { id:e.pointerId,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,pan };
+      canvas.setPointerCapture(e.pointerId);
+      if (!pan) { aim(e); this.beginCharge('pointer'); }
+    });
+    canvas.addEventListener('pointermove', e => {
+      const g = this.gesture;
+      if (!g) { if (e.pointerType === 'mouse') aim(e); return; }
+      if (g.id !== e.pointerId || this.paused) return;
+      if (Math.hypot(e.clientX-g.x,e.clientY-g.y)>8) g.pan = true;
+      if (g.pan) {
+        this.cancelCharge();
+        this.cameraRig.pan(e.clientX-g.lastX,e.clientY-g.lastY,this.cameras.main.zoom);
+      }
+      g.lastX=e.clientX; g.lastY=e.clientY;
+    });
+    canvas.addEventListener('pointerup', e => {
+      if (this.gesture?.id !== e.pointerId) return;
+      if (!this.gesture.pan) {
+        aim(e);
+        this.releaseCharge('pointer');
+      }
+      this.gesture = null;
+    });
+    const cancel = () => { this.gesture = null; this.cancelCharge(); };
+    canvas.addEventListener('pointercancel', cancel);
+    canvas.addEventListener('lostpointercapture', () => { if (this.gesture) cancel(); });
+    window.addEventListener('blur', cancel);
+    canvas.addEventListener('wheel', e => {
+      if (!this.battle || this.paused) return;
+      e.preventDefault();
+      this.cameraRig.zoom(e.deltaY);
+    }, { passive: false });
+  }
+
+  private pointerAim(pointer: Point): void {
     if (!this.playerCanAim || !this.battle) return;
     const battle = this.battle;
     if (targetsFromAbove(battle.weapon)) {
       battle.setAim({ power: airPower(battle.arena.width, pointer.x) });
-      this.ui.changed(battle);
       return;
     }
     const dx = pointer.x - battle.active.x;
@@ -154,7 +229,6 @@ export class Field extends Phaser.Scene {
       direction: dx < 0 ? -1 : 1,
       angle: battle.weapon === 'scarab' ? undefined : Math.round(Math.atan2(dy, Math.abs(dx)) * 180 / Math.PI),
     });
-    this.ui.changed(battle);
   }
 
   update(time: number, elapsed: number): void {
@@ -171,6 +245,7 @@ export class Field extends Phaser.Scene {
         if (battle.turn !== previousTurn || battle.winner !== null) break;
       }
       this.playEffects(battle);
+      if (!this.playerCanAim || battle.turn !== previousTurn) this.cancelCharge();
       if (battle.turn !== previousTurn) {
         this.ui.startedTurn(battle);
       }
@@ -182,6 +257,10 @@ export class Field extends Phaser.Scene {
       }
     }
     if (!this.paused) this.tickParticles(Math.min(elapsed / 1000, 0.06));
+    if (!this.paused) this.cameraRig.update(this.cameras.main, this.displayBattle, !!battle, Math.min(elapsed / 1000, .1));
+    if (this.charge?.source === 'pointer' && this.chargeAim) {
+      this.pointerAim(this.cameras.main.getWorldPoint(this.chargeAim.x, this.chargeAim.y));
+    }
     if (!this.paused) this.draw(time, Math.min(elapsed / 1000, 0.06));
   }
 
@@ -223,8 +302,10 @@ export class Field extends Phaser.Scene {
         this.trail = [];
         this.effectsSound.play('shot');
       } else if (effect.type === 'bounce' || effect.type === 'jump') {
+        if (effect.type === 'jump' && effect.backflip) this.poses[battle.activeId].backflip(battle.active.facing);
         this.effectsSound.play(effect.type);
       } else if (effect.type === 'blast') {
+        this.cameraRig.explode(effect);
         this.effectsSound.play('blast');
         this.scatter(effect.x, effect.y, WEAPONS[effect.weapon].color, WEAPONS[effect.weapon].radius);
         this.blasts.push({ x: effect.x, y: effect.y, weapon: effect.weapon, origin: effect.origin, age: 0 });
@@ -235,7 +316,7 @@ export class Field extends Phaser.Scene {
         const supply = effect.type === 'supply';
         if (supply) this.effectsSound.play('select');
         const label = this.add.text(effect.x, effect.y - 22, supply ? effect.text : String(-effect.value), {
-          fontFamily: 'monospace', fontSize: supply ? '18px' : '23px', fontStyle: 'bold', color: supply ? '#c1ffe2' : '#fff3d4',
+          fontFamily: 'monospace', fontSize: supply ? '18px' : '23px', fontStyle: 'bold', color: supply ? '#c1ffe2' : '#ff6658',
           stroke: '#552e2f', strokeThickness: 6,
         }).setOrigin(0.5).setDepth(6);
         this.tweens.add({ targets: label, y: label.y - 46, alpha: 0, duration: 900, onComplete: () => label.destroy() });
@@ -313,10 +394,21 @@ export class Field extends Phaser.Scene {
         context.fillRect(0, 0, battle.arena.width, battle.arena.height);
         context.restore();
       }
+      context.save();
+      context.globalCompositeOperation = 'source-atop';
+      for (const [x,y,r] of battle.terrain.craters) {
+        context.strokeStyle = '#281c23bb'; context.lineWidth = 9;
+        context.beginPath(); context.arc(x,y,r,0,Math.PI*2); context.stroke();
+      }
+      context.restore();
       this.ground.refresh();
       this.drawnRevision = battle.terrain.revision;
     }
 
+    const cam = this.cameras.main;
+    this.back.setDisplaySize(battle.arena.width*1.35,battle.arena.height*1.35)
+      .setPosition(cam.scrollX*.34-battle.arena.width*.18,cam.scrollY*.26-battle.arena.height*.15);
+    this.sky.update(battle.arena, cam, time);
     const graphics = this.graphics.clear();
     this.overlayCount = 0;
     battle.robots.forEach((robot, index) => {
@@ -352,6 +444,20 @@ export class Field extends Phaser.Scene {
       held.setScale(Math.min(41 / held.width, 26 / held.height))
         .setOrigin(0.14, 0.65).setPosition(startX, startY).setRotation(rotation).setFlipY(facingLeft);
 
+      if (isActive && this.playerCanAim && !targetsFromAbove(weapon)) {
+        const ux = Math.cos(angle) * robot.facing, uy = -Math.sin(angle);
+        const muzzleX = startX + ux * held.displayWidth * .85, muzzleY = startY + uy * held.displayWidth * .85;
+        for (let d=8; d<47; d+=8) graphics.fillStyle(0xfff4da,.84).fillCircle(muzzleX+ux*d,muzzleY+uy*d,1.3);
+        this.overlay(SPRITES.target,muzzleX+ux*56,muzzleY+uy*56,5).setDisplaySize(16,16);
+        if (this.charge) {
+          const length = this.chargePower() * .52;
+          for(let d=0;d<length;d+=2) {
+            const color=0xff0000 + (Math.round(215*(1-d/52))+36)*256 + 45;
+            graphics.lineStyle(4,color).lineBetween(muzzleX+ux*d,muzzleY+uy*d,muzzleX+ux*(d+2),muzzleY+uy*(d+2));
+          }
+        }
+      }
+
       if (!this.battle) return;
       graphics.fillStyle(0x24212a, 0.9).fillRect(x - 21, y - 55, 42, 7);
       graphics.fillStyle(color).fillRect(x - 19, y - 53, Math.round(robot.hp * 0.38), 3);
@@ -378,7 +484,7 @@ export class Field extends Phaser.Scene {
       this.overlay(SPRITES[supply.kind], x, y, 2).setOrigin(0.5, 15 / 16).setDisplaySize(30, 30);
     }
 
-    if (this.playerCanAim) {
+    if (this.playerCanAim && targetsFromAbove(battle.weapon)) {
       const { active, aim, weapon, terrain, wind } = battle;
       const overhead = targetsFromAbove(weapon);
       const key = [Math.round(active.x / 2), Math.round(active.y / 2), aim.angle, aim.power, aim.direction, aim.fuse, weapon, wind, terrain.revision].join(',');
@@ -404,6 +510,11 @@ export class Field extends Phaser.Scene {
         this.trail.push({ x, y });
         if (this.trail.length > 10 && battle.projectile.weapon !== 'prism') this.trail.shift();
       }
+      this.trail.forEach((point,i) => {
+        const age = 1 - i / this.trail.length;
+        graphics.fillStyle(0x665862,.20*(1-age)).fillCircle(point.x,point.y-age*8,3+age*5);
+        if (i%3===0) graphics.fillStyle(0xffca79,.8*(1-age)).fillRect(point.x-2,point.y+3,2,2);
+      });
       const origin = this.trail[0] ?? battle.projectile;
       const sprite = this.overlay(projectileSprite(battle.projectile.weapon), Math.round(x), Math.round(y), 5);
       drawShot(graphics, sprite, battle.projectile, this.trail, origin);
@@ -414,6 +525,9 @@ export class Field extends Phaser.Scene {
         .fillRect(Math.round(particle.x), Math.round(particle.y), particle.size, particle.size);
     }
     for (const blast of this.blasts) {
+      const wave = blast.age / BLAST_DURATION;
+      graphics.lineStyle(3*(1-wave)+1,0xffdb94,1-wave).strokeCircle(blast.x,blast.y,WEAPONS[blast.weapon].radius*wave);
+      if (wave < .2) graphics.fillStyle(0xffefc6,.7-wave*3).fillCircle(blast.x,blast.y,18+wave*50);
       drawBlast(graphics, blast);
       const progress = blast.age / BLAST_DURATION;
       const size = 2 * WEAPONS[blast.weapon].radius * (0.32 + progress * 0.65);

@@ -28,7 +28,7 @@ test('a single downloaded HTML opens the styled menu and starts a battle without
   await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();
   await expect(page.locator('#arena-name')).toHaveText('Старая верфь');
   await expect(page.locator('#turn-label')).toHaveText('Ход 1 · Медные');
-  await page.getByRole('button', { name: /Огонь/ }).click();
+  await page.keyboard.press('Space');
   await expect(page.getByRole('heading', { name: 'Ход команды «Стальные»' })).toBeVisible();
   expect(network).toEqual([]);
   expect(errors).toEqual([]);
