@@ -552,3 +552,17 @@ body { overflow: hidden; }
 .inventory-header strong { font:1.15rem Russo,sans-serif; }
 .inventory-header b { color:var(--amber); } .inventory-header span { grid-column:1/-1; font-size:.8rem; }
 #retreat-clock { position:fixed; z-index:2; left:50%; top:59px; transform:translateX(-50%); background:#241c24de; border-radius:6px;padding:5px 10px;color:#ffdd8a;font: .9rem Russo,sans-serif;pointer-events:none; }
+#inventory-toggle { display:flex;align-items:center;gap:9px;width:auto;min-width:180px;padding:4px 12px;background:linear-gradient(135deg,#49353b,#231c28);border:1px solid #a48a68;border-bottom:3px solid #ffc34c; }
+.arsenal-caption { display:grid;grid-template-columns:auto auto;align-items:center;gap:2px 6px;text-align:left; }
+.arsenal-caption strong { color:#ffcb69;letter-spacing:.07em; }
+.arsenal-caption small { color:#dcccad;font-size:10px; }
+#active-weapon-name { grid-column:1/-1;font-size:12px;padding-right:18px; }
+#inventory { position:fixed;left:50%;right:auto;bottom:80px;width:min(680px,calc(100vw - 24px));padding:12px;transform:translate(-50%,12px);background:#241e29f5; }
+#inventory.open { transform:translate(-50%,0); }
+#inventory .weapons { grid-template-columns:repeat(2,minmax(0,1fr));gap:10px; }
+.weapon-category { grid-template-columns:repeat(auto-fit,minmax(40px,1fr));align-content:start; }
+.weapon-category .weapon { height:54px; }
+.weapon-category .weapon img { height:44px; }
+@media(max-width:520px) { #inventory .weapons { grid-template-columns:1fr; } }
+
+.weapon[data-shortcut]::before { content:attr(data-shortcut);position:absolute;top:3px;left:5px;color:#ffe1a3;font:bold 10px monospace; }

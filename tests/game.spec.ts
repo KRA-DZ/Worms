@@ -182,6 +182,10 @@ test('inventory freezes a custom clock and tactile tools expose their category a
   await page.goto('./');
   await page.locator('#turn-duration').selectOption('60');
   await page.locator('#play-local').click();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#inventory')).toBeVisible();
+  await page.keyboard.press('i');
+  await expect(page.locator('#inventory')).toBeHidden();
   await page.locator('#inventory-toggle').click();
   const clock=page.locator('#turn-clock');
   const stopped=await clock.textContent();
@@ -195,6 +199,6 @@ test('inventory freezes a custom clock and tactile tools expose their category a
   await fire(page);
   await expect(page.locator('#retreat-clock')).toContainText('Отступление');
   await page.keyboard.press('Enter');
-  await expect.poll(async()=> (await saved(page)).fuel).toBeLessThan(170);
+  await expect.poll(async()=> (await saved(page)).fuel).toBe(170);
   await expect(page.locator('#inventory-toggle')).toBeDisabled();
 });

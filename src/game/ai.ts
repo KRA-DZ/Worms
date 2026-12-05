@@ -47,7 +47,7 @@ export function chooseShot(battle: Battle): Choice {
       if (weapon === 'prod' || weapon === 'drill' || weapon === 'bat') continue;
       if (targetsFromAbove(weapon) || battle.ammo[shooter.team][weapon] === 0) continue;
       const maxAngle = weapon === 'scarab' ? 5 : 82;
-      for (let angle = weapon === 'prism' ? 0 : weapon === 'scarab' ? 5 : 12; angle <= maxAngle; angle += difficulty.angleStep) {
+      for (let angle = weapon === 'scarab' ? 5 : enemies.some(enemy => enemy.y > shooter.y + 48) ? -85 : 0; angle <= maxAngle; angle += difficulty.angleStep) {
         for (let power = 35; power <= 100; power += difficulty.powerStep) evaluate({ angle, power, direction }, weapon);
       }
     }
@@ -64,7 +64,7 @@ export function chooseShot(battle: Battle): Choice {
   if (battle.difficulty !== 'hard' || !Number.isFinite(best.score)) return best;
   const coarse = best;
   const angleRange = targetsFromAbove(coarse.weapon) || coarse.weapon === 'scarab' ? 0 : 4;
-  for (let angle = Math.max(coarse.weapon === 'prism' ? 0 : 5, coarse.aim.angle - angleRange); angle <= Math.min(87, coarse.aim.angle + angleRange); angle += 2) {
+  for (let angle = Math.max(-85, coarse.aim.angle - angleRange); angle <= Math.min(90, coarse.aim.angle + angleRange); angle += 2) {
     for (let power = Math.max(10, coarse.aim.power - 5); power <= Math.min(100, coarse.aim.power + 5); power += 2) {
       evaluate({ angle, power, direction: coarse.aim.direction }, coarse.weapon);
     }

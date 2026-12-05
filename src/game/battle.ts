@@ -20,6 +20,7 @@ export interface Robot extends Point {
   hp: number;
   vx: number;
   vy: number;
+  jumpSpeed?: number;
   facing: Direction;
 }
 
@@ -39,6 +40,8 @@ export interface BattleCheckpoint {
   teamStyles?: TeamStyles;
   turnSeconds?: number;
   layoutSeed?: number;
+  layoutVersion?: 2;
+  barrels?: Point[];
   retreat?: number;
   blastPause?: number;
   drillSteps?: number;
@@ -82,6 +85,7 @@ export class Battle {
   readonly effects: Effect[] = [];
   readonly supplies: Supply[] = [];
   readonly mines: Mine[] = [];
+  readonly barrels: Point[];
   activeTeam: Team = 0;
   activeId = 0;
   turn = 1;
@@ -114,6 +118,7 @@ export class Battle {
   ) {
     this.remaining = turnSeconds;
     this.terrain = new Terrain(arena);
+    this.barrels = (arena.barrelSites ?? []).map(x => ({x, y:this.terrain.surface(x)}));
     this.robots = arena.spawn.flatMap((starts, index) => {
       const team = index as Team;
       const facing = team === 0 ? 1 : -1;
@@ -150,6 +155,7 @@ export class Battle {
     if (this.phase === 'finished') return null;
     return {
       version: 1,
+      barrels: this.barrels.map(b => ({...b})), layoutVersion:this.arena.layoutVersion,
       turnSeconds: this.turnSeconds, layoutSeed: this.arena.layoutSeed, retreat: this.retreat, blastPause: this.blastPause,
       drillSteps: this.drillSteps, drillTime: this.drillTime,
       teamStyles: this.teamStyles,
@@ -185,8 +191,9 @@ export class Battle {
     battle.drillTime = checkpoint.drillTime ?? 0;
     battle.drillSteps = checkpoint.drillSteps ?? 0;
     for (const [x, y, radius] of checkpoint.craters) battle.terrain.carve(x, y, radius);
-    checkpoint.robots.forEach(({ id, team, hp, x, y, vx, vy, facing }, index) => {
-      battle.robots[index] = { id, team, hp, x, y, vx, vy, facing };
+    if (checkpoint.barrels) battle.barrels.splice(0,battle.barrels.length,...checkpoint.barrels.map(b => ({...b})));
+    checkpoint.robots.forEach((robot, index) => {
+      battle.robots[index] = {...robot};
     });
     for (const team of [0, 1] as const) {
       for (const id of LIMITED_WEAPONS) battle.ammo[team][id] = checkpoint.ammo[team][id] ?? WEAPONS[id].charges;
@@ -217,7 +224,7 @@ export class Battle {
   setAim(change: Partial<Aim>): void {
     if (this.phase !== 'aim') return;
     if (change.fuse !== undefined) this.aim.fuse = Math.min(5, Math.max(1, Math.round(change.fuse)));
-    if (change.angle !== undefined) this.aim.angle = Math.max(this.weapon === 'drill' ? -80 : this.weapon === 'prism' ? 0 : 5, Math.min(87, change.angle));
+    if (change.angle !== undefined) this.aim.angle = Math.max(-85, Math.min(90, change.angle));
     if (change.power !== undefined) this.aim.power = Math.max(10, Math.min(100, change.power));
     if (change.direction !== undefined) {
       this.aim.direction = change.direction;
@@ -244,10 +251,10 @@ export class Battle {
   }
 
   jump(backflip = false): void {
-    if (!this.canMove || this.fuel < 22 || !this.grounded(this.active)) return;
-    this.fuel -= 22;
-    this.active.vx = this.active.facing * (backflip ? -115 : 95);
-    this.active.vy = backflip ? -255 : -218;
+    if (!this.canMove || !this.grounded(this.active)) return;
+    this.active.vx = this.active.facing * (backflip ? -78 : 236);
+    this.active.vy = backflip ? -475 : -406;
+    this.active.jumpSpeed = -this.active.vy;
     this.effects.push({ type: 'jump', backflip });
   }
 
@@ -299,6 +306,7 @@ export class Battle {
       if (this.terrain.solid(actor.x+(target.x-actor.x)*i/length,actor.y-20+(target.y-actor.y)*i/length)) return;
     }
     const angle = this.aim.angle * Math.PI / 180;
+    delete target.jumpSpeed;
     target.vx = dir * (weapon === 'prod' ? 175 : 520*Math.cos(angle));
     target.vy = weapon === 'prod' ? -56 : -100-390*Math.sin(angle);
     if (weapon === 'bat') {
@@ -336,13 +344,17 @@ export class Battle {
       this.retreat = Math.max(0,this.retreat-STEP);
       if (this.retreat > 0 && Math.ceil(this.retreat) < second) this.effects.push({type:'tick'});
     }
-    if (this.canMove && this.moveDirection !== 0 && this.fuel > 0) {
-      const distance = Math.min(116 * STEP, this.fuel);
+    if (this.canMove && this.moveDirection !== 0) {
+      const distance = 116 * STEP;
       this.active.facing = this.moveDirection;
       if (this.phase === 'aim') this.setAim({ direction: this.moveDirection });
-      if (this.moveX(this.active, distance * this.moveDirection)) this.fuel -= distance;
+      this.moveX(this.active, distance * this.moveDirection);
     }
     for (const robot of this.robots) if (robot.hp > 0 && !(this.phase === 'drilling' && robot === this.active)) this.stepRobot(robot);
+    for (const barrel of [...this.barrels]) {
+      if (!this.terrain.solid(barrel.x,barrel.y+1)) barrel.y = Math.min(barrel.y+200*STEP,this.terrain.surface(barrel.x,barrel.y));
+      if (barrel.y >= this.waterY) this.barrels.splice(this.barrels.indexOf(barrel),1);
+    }
     this.stepMines();
     this.stepSupplies();
 
@@ -357,7 +369,13 @@ export class Battle {
         if (this.remaining === 0) this.settle('Время вышло');
       }
     } else if (this.phase === 'projectile' && this.projectile) {
-      const result = advanceShot(this.projectile, this.terrain, this.robots, this.wind);
+      let result = advanceShot(this.projectile, this.terrain, this.robots, this.wind);
+      const shot = this.projectile;
+      const barrel = this.barrels.find(b => Math.abs(b.x-shot.x) <= 14 && Math.abs(b.y-17-shot.y) <= 17);
+      if (barrel) {
+        this.ignite(barrel);
+        result = 'impact';
+      }
       if (result === 'bounce') this.effects.push({ type: 'bounce' });
       if (result === 'impact') {
         if (this.projectile.weapon === 'mine') {
@@ -401,6 +419,7 @@ export class Battle {
       if (robot.hp <= 0) continue;
       const damage = Math.min(robot.hp, damageAt(point, robot, weapon));
       if (damage === 0) continue;
+      delete robot.jumpSpeed;
       robot.hp -= damage;
       if (robot === this.active) this.interruptMovement();
       if (weapon === 'frost') {
@@ -413,6 +432,13 @@ export class Battle {
       }
       this.effects.push({ type: 'damage', x: robot.x, y: robot.y - ROBOT_HEIGHT, value: damage });
     }
+    const near = this.barrels.filter(b => Math.hypot(b.x-point.x,b.y-17-point.y) <= WEAPONS[weapon].radius);
+    for (const barrel of near) if (this.barrels.includes(barrel)) this.ignite(barrel);
+  }
+
+  private ignite(barrel: Point): void {
+    this.barrels.splice(this.barrels.indexOf(barrel),1);
+    this.explode({x:barrel.x,y:barrel.y-17}, 'hammer');
   }
 
   private stepMines(): void {
@@ -517,7 +543,7 @@ export class Battle {
   private moveX(robot: Robot, distance: number): boolean {
     const x = Math.max(13, Math.min(this.arena.width - 13, robot.x + distance));
     if (x === robot.x) return false;
-    const maxRise = this.grounded(robot) ? 8 : 0;
+    const maxRise = this.grounded(robot) ? Math.ceil(Math.tan(65*Math.PI/180) * Math.max(this.arena.cellSize, Math.abs(distance)) / this.arena.cellSize) * this.arena.cellSize : 0;
     for (let rise = 0; rise <= maxRise; rise++) {
       if (!this.collision(x, robot.y - rise)) {
         robot.x = x;
@@ -531,7 +557,7 @@ export class Battle {
   private stepRobot(robot: Robot): void {
     if (Math.abs(robot.vx) > 0.1) {
       if (!this.moveX(robot, robot.vx * STEP)) robot.vx = 0;
-      robot.vx *= this.grounded(robot) ? 0.87 : 0.99;
+      robot.vx *= this.grounded(robot) ? 0.87 : robot.jumpSpeed ? 0.997 : 0.99;
     }
     if (robot.y >= this.waterY) { this.drown(robot); return; }
     if (this.grounded(robot) && robot.vy >= 0) {
@@ -545,7 +571,8 @@ export class Battle {
     for (let index = 0; index < slices; index++) {
       const y = robot.y + travel / slices;
       if (this.collision(robot.x, y)) {
-        this.land(robot);
+        if (robot.vy < 0) robot.vy = 0;
+        else this.land(robot);
         break;
       }
       robot.y = y;
@@ -560,7 +587,8 @@ export class Battle {
   }
 
   private land(robot: Robot): void {
-    const impact = robot.vy;
+    const impact = Math.sqrt(Math.max(0,robot.vy ** 2 - (robot.jumpSpeed ?? 0) ** 2));
+    delete robot.jumpSpeed;
     robot.vy = 0;
     if (impact < 335) return;
     const damage = Math.min(robot.hp, 5 + Math.floor((impact-335)*.31));

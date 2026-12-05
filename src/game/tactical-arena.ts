@@ -1,65 +1,76 @@
 import type { Arena, TerrainPoint, TerrainRegion } from './content';
 
-// Geometry and spawn slots are regenerated from a match seed on resume.
+type Outline = TerrainPoint[];
+
+function ring(x: number, y: number, rx: number, ry: number, teeth = false): Outline {
+  return Array.from({length: teeth ? 48 : 32}, (_, i) => {
+    const angle = 2 * Math.PI * i / (teeth ? 48 : 32);
+    const radius = teeth && i % 4 >= 2 ? .82 : 1;
+    return [x + Math.cos(angle)*rx*radius, y + Math.sin(angle)*ry*radius];
+  });
+}
+
 export function tacticalArena(base: Arena, seed: number): Arena {
   let state = seed >>> 0;
-  const roll = (range: number) => {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    return Math.floor(state / 4294967296 * range);
-  };
-  const width = 2240, height = 1260;
-  const scale = ([x,y]: TerrainPoint): TerrainPoint => [x * 2, Math.round(y * 1.45)];
-  const regions: TerrainRegion[] = (base.regions ?? []).map(r => ({ ...r, outline:r.outline.map(scale) }));
-  function polygon(material: 0|1|2, ...outline: TerrainPoint[]) { regions.push({ material, outline }); }
-  function shelf(x: number, y: number, span: number) {
-    polygon(1,[x-span,y+13],[x-span+24,y],[x+span-24,y],[x+span,y+12],
-      [x+span-19,y+37],[x+25,y+58],[x-span+23,y+42]);
+  function roll(limit: number) {
+    state = (Math.imul(state,1664525) + 1013904223) >>> 0;
+    return Math.floor(state / 4294967296 * limit);
   }
-  polygon(1,[0,840],[width,840],[width,height],[0,height]);
-  const spawn: [number[], number[]] = [[],[]];
-  const spawnDepth: Record<number,number> = {};
-  function placePair(left: TerrainPoint, right: TerrainPoint, bay: number) {
-    const reverse = (bay + (seed & 1)) % 2;
-    for (const team of [0,1] as const) {
-      const [x,y] = team === reverse ? left : right;
-      spawn[team].push(x);
-      spawnDepth[x] = y - 45;
+  const regions: TerrainRegion[] = [];
+  const metal = (outline: Outline) => regions.push({material:2, outline});
+  const rock = (outline: Outline) => regions.push({material:1, outline});
+  const cut = (outline: Outline) => regions.push({material:0, outline});
+  const spawn: [number[], number[]] = [[], []];
+  const spawnDepth: Record<number, number> = {};
+  const barrelSites: number[] = [];
+  const signSites: number[] = [];
+  const rotation = roll(4);
+  for (let bay = 0; bay < 4; bay++) {
+    const x = 278 + 560 * bay + roll(37) - 18;
+    const top = 295 + roll(165);
+    const floor = 925 + roll(135);
+    rock([[x-254,1260],[x-249,floor+109],[x-177,floor+36],[x-112,floor],
+      [x+101,floor],[x+171,floor+43],[x+216,floor+57],[x+251,1260]]);
+    switch ((bay + rotation) % 4) {
+      case 0: {
+        metal(ring(x,top+145,191,148,true));
+        metal([[x-61,top+5],[x-11,top+5],[x-15,top+28],[x-60,top+32]]);
+        cut(ring(x,top+145,52,48));
+        for (const direction of [-1,1]) cut(ring(x+direction*107,top+145,28,40));
+        break;
+      }
+      case 1:
+        metal([[x-198,top],[x+95,top],[x+156,top+30],[x+190,top+93],
+          [x+190,top+259],[x+128,top+259],[x+128,top+105],[x+108,top+72],[x+81,top+55],[x-198,top+55]]);
+        for (const dx of [-180,-78,58]) metal([[x+dx,top-6],[x+dx+16,top-6],[x+dx+16,top+61],[x+dx,top+61]]);
+        break;
+      case 2:
+        metal([[x-214,top+18],[x-142,top],[x+144,top],[x+211,top+41],
+          [x+189,floor+26],[x+115,floor+11],[x+105,top+186],[x+79,top+108],
+          [x+37,top+72],[x-23,top+68],[x-81,top+101],[x-112,top+184],[x-155,floor+37],[x-199,floor+74]]);
+        break;
+      case 3:
+        metal([[x-210,top],[x+181,top],[x+157,top+34],[x-91,top+53],[x-158,top+111]]);
+        metal([[x-158,top+79],[x-134,top+55],[x-106,floor],[x-161,floor+33]]);
+        metal([[x+126,top+26],[x+136,top+26],[x+136,top+166],[x+116,top+182],[x+91,top+170],[x+87,top+150],[x+105,top+161],[x+126,top+151]]);
+        break;
     }
+    // Broken service landings connect the high machinery to the hillside.
+    for (let y = floor-110, level = 0; y > top+55; y -= 125, level++) {
+      const cx = x + (level % 2 ? 214 : 146);
+      rock([[cx-52,y+13],[cx-24,y],[cx+37,y],[cx+56,y+10],[cx+18,y+47],[cx-19,y+36]]);
+    }
+    // A landing on each level; adjacent bays are at least 420 px apart at the closest slots.
+    const upper = x-37, lower = x+54;
+    const team = (bay + (seed & 1)) % 2;
+    spawn[team].push(upper);
+    spawn[1-team].push(lower);
+    spawnDepth[upper] = top-48;
+    spawnDepth[lower] = floor-55;
+    barrelSites.push(x-145);
+    signSites.push(x+90);
   }
-  for (let bay=0;bay<4;bay++) {
-    const x = 278 + bay*552 + roll(55)-27;
-    const floor = 1016 + roll(90);
-    // Vaulted roof, a horizontal escape tunnel and an open shaft down to the sea.
-    polygon(0,[x-230,floor-69],[x-172,floor-133],[x-73,floor-170],[x+84,floor-163],
-      [x+185,floor-117],[x+236,floor-64],[x+236,floor],[x-230,floor]);
-    polygon(0,[x+135,floor-86],[x+320,floor-102],[x+320,floor-24],[x+134,floor-10]);
-    const shaft = bay%2 ? x-202 : x+193;
-    polygon(0,[shaft-43,250],[shaft+37,240],[shaft+49,height],[shaft-49,height]);
-    polygon(2,[shaft-75,floor-70],[shaft+54,floor-70],[shaft+54,floor-56],[shaft-75,floor-56]);
-    const ledge = 276 + roll(98) + (bay%2)*82;
-    polygon(0,[x-155,ledge-80],[x+155,ledge-80],[x+155,ledge],[x-155,ledge]);
-    shelf(x,ledge,155);
-    shelf(x-160,ledge+106,74);
-    shelf(x+155,ledge+174,85);
-    // Stagger narrow footholds down one wall, leaving a clear fall on the other.
-    for (let y=ledge+68;y<floor-105;y+=38) {
-      polygon(2,[shaft-48,y],[shaft-5,y],[shaft-9,y+8],[shaft-48,y+13]);
-    }
-    if (bay%2) {
-      // A waist-high outcrop gives the lower chamber a second fighting position.
-      polygon(1,[x+41,floor],[x+56,floor-28],[x+118,floor-28],[x+134,floor]);
-      placePair([x-104,floor],[x+90,floor-28],bay);
-    } else {
-      shelf(x+180,ledge+31,57);
-      placePair([x-85,ledge],[x+180,ledge+31],bay);
-    }
-  }
-  const slots = [0,1,2,3];
-  const offset = roll(4);
-  const roster = (team: 0|1) => slots.slice(0,base.spawn[team].length)
-    .map(i=>spawn[team][(i+offset)%4]);
-  return { ...base,width,height,layoutSeed:seed,spawnDepth,regions,
-    horizon: base.horizon?.map(scale),
-    platforms: base.platforms?.map(([l,t,r,b])=>[l*2,t*1.45,r*2,b*1.45]),
-    spawn:[roster(0),roster(1)] };
+  return {...base, width:2240,height:1260, horizon:undefined, platforms:undefined,
+    regions,layoutVersion:2,layoutSeed:seed,spawnDepth,barrelSites,signSites,
+    spawn:[spawn[0].slice(0,base.spawn[0].length),spawn[1].slice(0,base.spawn[1].length)]};
 }

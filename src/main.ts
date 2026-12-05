@@ -95,7 +95,10 @@ const weaponButtons = Object.fromEntries(WEAPON_IDS.map((id, index) => {
   button.title = `${WEAPONS[id].name} · ${WEAPONS[id].hint}`;
   button.style.setProperty('--weapon-color', `#${WEAPONS[id].color.toString(16).padStart(6, '0')}`);
   button.innerHTML = `<img class="weapon-icon" src="${assetUrl(IMAGE_FILES[weaponSprite(id)])}" alt="" /><span class="ammo"></span>`;
-  if (weaponKeys[index]) button.title += ` · ${weaponKeys[index]}`;
+  if (weaponKeys[index]) {
+    button.title += ` · ${weaponKeys[index]}`;
+    button.dataset.shortcut = weaponKeys[index];
+  }
   button.addEventListener('click', () => selectWeapon(id));
   byId('weapons').append(button);
   return [id, button];
@@ -399,6 +402,7 @@ function updateBattle(battle: Battle): void {
   }
   const toggle = byId<HTMLButtonElement>('inventory-toggle');
   toggle.disabled = !enabled;
+  byId('active-weapon-name').textContent = spec.name;
   toggle.title = spec.name;
   toggle.setAttribute('aria-label', `Арсенал · ${spec.name}`);
   const ammo = battle.ammo[battle.activeTeam][battle.weapon];
@@ -436,7 +440,7 @@ function closeDialog(): void {
 
 function help(): void {
   showDialog('help', 'Как играть', `
-    <p>ПКМ открывает арсенал. Перетаскивай поле для обзора, колесо меняет масштаб. Взрывы разрушают грунт, а урон и падения решают исход боя.</p>
+    <p>ПКМ, Tab или I открывают арсенал. Перетаскивай поле для обзора, колесо меняет масштаб. Взрывы разрушают грунт, а урон и падения решают исход боя.</p>
     <dl class="key-list">
       <div><dt>Ходьба</dt><dd><kbd>A</kbd> <kbd>D</kbd></dd></div>
       <div><dt>Прыжок</dt><dd><kbd>W</kbd> / <kbd>Enter</kbd>, назад — <kbd>Backspace</kbd></dd></div>
@@ -677,6 +681,13 @@ window.addEventListener('keydown', event => {
   if (event.code === 'Escape') {
     event.preventDefault();
     if (!byId('inventory').inert) inventory(false); else pause();
+    return;
+  }
+  if (event.code === 'Tab' || event.code === 'KeyI') {
+    if (field.playerCanAim) {
+      event.preventDefault();
+      if (!event.repeat) toggleInventory();
+    }
     return;
   }
   if (event.shiftKey && event.code.startsWith('Arrow')) {

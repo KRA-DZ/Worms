@@ -11,14 +11,14 @@ function afterTurn(battle: Battle): void {
 }
 
 describe('battle', () => {
-  it('moves and jumps using a bounded movement budget', () => {
+  it('walks and jumps without consuming boost fuel', () => {
     const battle = new Battle('local');
     const startX = battle.active.x;
     const floor = battle.active.y;
     battle.moveDirection = 1;
     for (let tick = 0; tick < 30; tick++) battle.step();
     expect(battle.active.x).toBeGreaterThan(startX);
-    expect(battle.fuel).toBeLessThan(MOVE_BUDGET);
+    expect(battle.fuel).toBe(MOVE_BUDGET);
     battle.moveDirection = 0;
     battle.jump();
     for (let tick = 0; tick < 12; tick++) battle.step();

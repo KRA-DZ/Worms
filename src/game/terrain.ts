@@ -46,7 +46,7 @@ export class Terrain {
         }
       }
     }
-    if (arena.landscape) this.originalLandscape = this.cells.slice();
+    if (arena.landscape || arena.layoutVersion === 2) this.originalLandscape = this.cells.slice();
   }
 
   private fillHorizon(horizon: Arena['horizon']): void {

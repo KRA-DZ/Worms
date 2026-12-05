@@ -111,6 +111,9 @@ export interface Arena {
   readonly regions?: readonly TerrainRegion[];
   readonly landscape?: 'islands' | 'citadel';
   readonly platforms?: ReadonlyArray<readonly [left: number, top: number, right: number, bottom: number]>;
+  readonly layoutVersion?: 2;
+  readonly signSites?: readonly number[];
+  readonly barrelSites?: readonly number[];
   readonly layoutSeed?: number;
   readonly spawnDepth?: Readonly<Record<number,number>>;
   readonly extraSpawn?: readonly [readonly number[], readonly number[]];

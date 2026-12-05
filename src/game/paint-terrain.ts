@@ -48,7 +48,13 @@ function paintLandscapeTerrain(context: CanvasRenderingContext2D, terrain: Terra
       const below = terrain.cell(column, row + 1);
       const naturalAbove = original[(row - 1) * columns + column];
       let color: string;
-      if (material === 2) {
+      if (material === 2 && arena.layoutVersion === 2) {
+        const panel = Math.floor((column + row*.35)/24);
+        color = palette.steel[Math.abs(panel) % palette.steel.length];
+        if (!above) color = palette.edge[1];
+        else if (!below || !left) color = palette.seam;
+        else if (column % 21 === 4 && row % 12 === 3) color = palette.steel[1];
+      } else if (material === 2) {
         const course = Math.floor(row / 4);
         const offset = column + course % 2 * 4;
         const block = Math.floor(offset / 8);

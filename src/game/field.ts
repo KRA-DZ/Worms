@@ -510,6 +510,19 @@ export class Field extends Phaser.Scene {
       }
     });
 
+    for (const x of battle.arena.signSites ?? []) {
+      const y = battle.terrain.surface(x);
+      if (y >= battle.waterY) continue;
+      graphics.fillStyle(0x453944).fillRect(x-2,y-31,5,31);
+      graphics.fillStyle(0xe4ab47).fillTriangle(x-13,y-17,x,y-37,x+13,y-17);
+      graphics.fillStyle(0x433543).fillRect(x-1,y-29,3,7);
+    }
+    for (const {x,y} of battle.barrels) {
+      graphics.fillStyle(0x342530).fillRoundedRect(x-14,y-34,28,34,4);
+      graphics.fillStyle(0xba5034).fillRoundedRect(x-11,y-31,22,28,3);
+      graphics.fillStyle(0xffc258).fillRect(x-12,y-26,24,3).fillRect(x-12,y-9,24,3);
+      graphics.fillStyle(0xffda73).fillTriangle(x-5,y-13,x+1,y-22,x+6,y-13);
+    }
     for (const mine of battle.mines) {
       const x = Math.round(mine.x);
       const y = Math.round(mine.y);

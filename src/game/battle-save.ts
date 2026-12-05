@@ -1,3 +1,4 @@
+import { legacyArena } from './legacy-arena';
 import { tacticalArena } from './tactical-arena';
 import { Battle, MAX_TURNS, MOVE_BUDGET, TURN_SECONDS, type BattleCheckpoint } from './battle';
 import { acceptsFuse, arenaWithSquads, AI_DIFFICULTIES, ARENAS, LIMITED_WEAPONS, WEAPONS, WEAPON_IDS, type Arena } from './content';
@@ -25,6 +26,7 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
   const { phase, projectile, robots, activeId, activeTeam, aim, ammo, lastRobot, craters, mines, supplies } = checkpoint;
   const dropLimit = Math.floor(MAX_TURNS / SUPPLY_INTERVAL);
 
+  if (checkpoint.layoutVersion !== undefined && checkpoint.layoutVersion !== 2) return false;
   if (checkpoint.mode !== 'ai' && checkpoint.mode !== 'local') return false;
   if (!Object.hasOwn(AI_DIFFICULTIES, checkpoint.difficulty)) return false;
   if (checkpoint.turnSeconds !== undefined && ![30,45,60].includes(checkpoint.turnSeconds)) return false;
@@ -41,7 +43,7 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
     robot?.id === index && robot.team === (index < arena.spawn[0].length ? 0 : 1) &&
     bounded(robot.x, 0, arena.width) && bounded(robot.y, -200, arena.height + 35) &&
     bounded(robot.vx, -1000, 1000) && bounded(robot.vy, -1000, 1000) &&
-    integer(robot.hp, 0, 100) && direction(robot.facing)
+    (robot.jumpSpeed === undefined || bounded(robot.jumpSpeed,0,475)) && integer(robot.hp, 0, 100) && direction(robot.facing)
   ) || robots[activeId].team !== activeTeam) return false;
 
   if (!Array.isArray(ammo) || ammo.length !== 2 || !ammo.every(item => item && LIMITED_WEAPONS.every(id =>
@@ -49,6 +51,8 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
     (id !== 'slag' && id !== 'hammer' && item[id] === undefined)
   ))) return false;
 
+  if (checkpoint.barrels !== undefined && (!Array.isArray(checkpoint.barrels) || checkpoint.barrels.length > 8 ||
+    !checkpoint.barrels.every(b => bounded(b?.x,0,arena.width) && bounded(b.y,0,arena.height)))) return false;
   if (!Array.isArray(lastRobot) || lastRobot.length !== 2 || !lastRobot.every((value, team) =>
     integer(value, -1, arena.spawn[team].length - 1)
   )) return false;
@@ -66,7 +70,7 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
     (supply.kind === 'repair' || (supply.kind === 'ammo' && LIMITED_WEAPONS.includes(supply.weapon)))
   ))) return false;
 
-  if (!bounded(aim?.angle, checkpoint.weapon === 'drill' ? -80 : checkpoint.weapon === 'prism' ? 0 : 5, 87) || !bounded(aim?.power, 10, 100) || !direction(aim.direction)) return false;
+  if (!bounded(aim?.angle, -85, 90) || !bounded(aim?.power, 10, 100) || !direction(aim.direction)) return false;
   if (aim.fuse !== undefined && !integer(aim.fuse, 1, 5)) return false;
   if (!WEAPON_IDS.includes(checkpoint.weapon) || !bounded(checkpoint.wind, -46, 46)) return false;
   if (!bounded(checkpoint.remaining, 0, checkpoint.turnSeconds ?? TURN_SECONDS) || !bounded(checkpoint.fuel, 0, MOVE_BUDGET)) return false;
@@ -96,7 +100,7 @@ export class MatchSlot {
       if (!arena || ![2, 3, 4].includes(size)) return null;
       const base = arenaWithSquads(arena, size);
       if (checkpoint.layoutSeed !== undefined && !integer(checkpoint.layoutSeed,0,0xffffffff)) return null;
-      const matchArena = checkpoint.layoutSeed === undefined ? base : tacticalArena(base,checkpoint.layoutSeed);
+      const matchArena = checkpoint.layoutSeed === undefined ? base : (checkpoint.layoutVersion === 2 ? tacticalArena : legacyArena)(base,checkpoint.layoutSeed);
       return validCheckpoint(checkpoint, matchArena) ? Battle.resume(checkpoint, matchArena, random) : null;
     } catch {
       return null;
