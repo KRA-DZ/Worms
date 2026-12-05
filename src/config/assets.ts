@@ -28,7 +28,7 @@ const weaponArtwork: Partial<Record<WeaponId, string>> = {
 };
 
 export const weaponSprite = (weapon: WeaponId): string => 'weapon_' + (weaponArtwork[weapon] ?? weapon);
-export const projectileSprite = (weapon: WeaponId): string => 'projectile_' + weapon;
+export const projectileSprite = (weapon: WeaponId): string => 'projectile_' + (weaponArtwork[weapon] ?? weapon);
 export const blastSprite = (weapon: WeaponId): string => 'blast_' + weapon;
 export const arenaBackdrop = (arena: Arena): string => 'background_' + (arena.landscape ?? arena.background);
 
