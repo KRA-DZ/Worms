@@ -1,7 +1,7 @@
-import { LIMITED_WEAPONS, SCRAP_YARD, WEAPONS, WEAPON_IDS, type Arena, type Difficulty, type Direction, type Team, type WeaponId } from './content';
+import { targetsFromAbove, LIMITED_WEAPONS, SCRAP_YARD, WEAPONS, WEAPON_IDS, type Arena, type Difficulty, type Direction, type Team, type WeaponId } from './content';
 import { STEP, ROBOT_HEIGHT, advanceShot, damageAt, launch, type Aim, type Point, type Shot } from './ballistics';
 import { Terrain, type Crater } from './terrain';
-import { MINE_TRIGGER, REPAIR_HP, SUPPLY_INTERVAL, toasterImpacts, type Mine, type Supply } from './arena-items';
+import { MINE_TRIGGER, REPAIR_HP, SUPPLY_INTERVAL, blastPoints, type Mine, type Supply } from './arena-items';
 
 export const TURN_SECONDS = 28;
 export const MOVE_BUDGET = 170;
@@ -23,7 +23,7 @@ export interface Robot extends Point {
 
 export type Effect =
   | { type: 'shot' | 'bounce' | 'jump' }
-  | { type: 'blast'; x: number; y: number; weapon: WeaponId }
+  | { type: 'blast'; x: number; y: number; weapon: WeaponId; origin?: Point }
   | { type: 'damage'; x: number; y: number; value: number }
   | { type: 'supply'; x: number; y: number; text: string }
   | { type: 'fall'; team: Team };
@@ -181,7 +181,7 @@ export class Battle {
   setAim(change: Partial<Aim>): void {
     if (this.phase !== 'aim') return;
     if (change.fuse !== undefined) this.aim.fuse = Math.min(5, Math.max(1, Math.round(change.fuse)));
-    if (change.angle !== undefined) this.aim.angle = Math.max(5, Math.min(87, change.angle));
+    if (change.angle !== undefined) this.aim.angle = Math.max(this.weapon === 'prism' ? 0 : 5, Math.min(87, change.angle));
     if (change.power !== undefined) this.aim.power = Math.max(10, Math.min(100, change.power));
     if (change.direction !== undefined) {
       this.aim.direction = change.direction;
@@ -190,7 +190,9 @@ export class Battle {
   }
 
   select(weapon: WeaponId): void {
-    if (this.phase === 'aim' && this.ammo[this.activeTeam][weapon] > 0) this.weapon = weapon;
+    if (this.phase !== 'aim' || this.ammo[this.activeTeam][weapon] <= 0) return;
+    this.weapon = weapon;
+    this.setAim({ angle: this.aim.angle });
   }
 
   jump(): void {
@@ -218,7 +220,7 @@ export class Battle {
     this.projectile = launch(this.active, this.aim, this.weapon, this.arena.width);
     this.moveDirection = 0;
     this.phase = 'projectile';
-    this.status = this.weapon === 'air' ? 'Приближается авиаудар' : 'Снаряд в полёте';
+    this.status = targetsFromAbove(this.weapon) ? 'Удар сверху' : this.weapon === 'scarab' ? 'Скарабей на подходе' : 'Снаряд в полёте';
     this.effects.push({ type: 'shot' });
     return true;
   }
@@ -253,9 +255,11 @@ export class Battle {
           this.mines.push({ x, y: Math.min(this.projectile.y, this.terrain.surface(x, this.projectile.y)), armsAt: this.turn + 1 });
           this.settle('Мина установлена');
         } else {
-          if (this.projectile.weapon === 'toaster') {
-            for (const impact of toasterImpacts(this.projectile, this.terrain)) this.explode(impact, 'toaster');
-          } else this.explode(this.projectile, this.projectile.weapon);
+          const weapon = this.projectile.weapon;
+          const origin = weapon === 'prism'
+            ? launch(this.active, this.aim, weapon, this.arena.width)
+            : this.projectile;
+          for (const impact of blastPoints(weapon, this.projectile, this.terrain)) this.explode(impact, weapon, origin);
           this.settle('Разбираем завалы');
         }
       } else if (result === 'miss') {
@@ -278,18 +282,23 @@ export class Battle {
     this.settlingTime = 0;
   }
 
-  private explode(point: Point, weapon: WeaponId): void {
+  private explode(point: Point, weapon: WeaponId, origin?: Point): void {
     const pulling = weapon === 'magnet';
     this.terrain.carve(point.x, point.y, WEAPONS[weapon].radius * (pulling ? 0.3 : 0.7));
-    this.effects.push({ type: 'blast', x: point.x, y: point.y, weapon });
+    this.effects.push({ type: 'blast', x: point.x, y: point.y, weapon, origin });
     for (const robot of this.robots) {
       if (robot.hp <= 0) continue;
       const damage = Math.min(robot.hp, damageAt(point, robot, weapon));
       if (damage === 0) continue;
       robot.hp -= damage;
-      const side = robot.x >= point.x ? 1 : -1;
-      robot.vx = pulling ? -side * (96 + damage * 3.8) : side * (44 + damage * 2.5);
-      robot.vy = (pulling ? -88 : -55) - damage * 1.6;
+      if (weapon === 'frost') {
+        robot.vx = 0;
+        robot.vy = 0;
+      } else {
+        const side = robot.x >= point.x ? 1 : -1;
+        robot.vx = pulling ? -side * (96 + damage * 3.8) : side * (44 + damage * 2.5);
+        robot.vy = (pulling ? -88 : -55) - damage * 1.6;
+      }
       this.effects.push({ type: 'damage', x: robot.x, y: robot.y - ROBOT_HEIGHT, value: damage });
     }
   }

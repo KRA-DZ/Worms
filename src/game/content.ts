@@ -10,46 +10,79 @@ export const TEAMS = [
 
 export const WEAPONS = {
   bolt: {
-    name: 'Болтомёт', hint: 'Точный снаряд', glyph: '➤', speed: 740,
+    name: 'Болтомёт', hint: 'Точный снаряд', speed: 740,
     gravity: 1, wind: 1, radius: 52, damage: 52, charges: Infinity,
     bounce: false, fuse: 5.2, color: 0xffd26d,
   },
   slag: {
-    name: 'Шлакобомба', hint: 'Отскакивает от грунта', glyph: '◆', speed: 640,
+    name: 'Шлакобомба', hint: 'Отскакивает от грунта', speed: 640,
     gravity: 1.05, wind: 0.75, radius: 73, damage: 62, charges: 2,
     bounce: true, fuse: 3, color: 0x9fe0c6,
   },
   hammer: {
-    name: 'Кувалда', hint: 'Большая воронка', glyph: '✦', speed: 730,
+    name: 'Кувалда', hint: 'Большая воронка', speed: 730,
     gravity: 1.2, wind: 0.5, radius: 96, damage: 84, charges: 1,
     bounce: false, fuse: 5.2, color: 0xff9975,
   },
   magnet: {
-    name: 'Магнит', hint: 'Стягивает роботов к месту попадания', glyph: '∩', speed: 610,
+    name: 'Магнит', hint: 'Стягивает роботов к месту попадания', speed: 610,
     gravity: 0.85, wind: 1.15, radius: 116, damage: 30, charges: 1,
     bounce: false, fuse: 5.2, color: 0xe7a1ff,
   },
   mine: {
-    name: 'Мина', hint: 'Взводится со следующего хода и срабатывает рядом с роботом', glyph: '◉', speed: 515,
+    name: 'Мина', hint: 'Взводится со следующего хода и срабатывает рядом с роботом', speed: 515,
     gravity: 1.1, wind: 0.5, radius: 68, damage: 68, charges: 1,
     bounce: false, fuse: 4.5, color: 0xf6a052,
   },
   toaster: {
-    name: 'Тостер', hint: 'Рассыпает три раскалённых тоста по поверхности', glyph: '▰', speed: 570,
+    name: 'Тостер', hint: 'Рассыпает три раскалённых тоста по поверхности', speed: 570,
     gravity: 0.9, wind: 1.1, radius: 48, damage: 48, charges: 1,
     bounce: false, fuse: 5.2, color: 0xffac66,
   },
   air: {
-    name: 'Авиаудар', hint: 'Бьёт сверху по выбранной точке', glyph: '↓', speed: 330,
+    name: 'Авиаудар', hint: 'Бьёт сверху по выбранной точке', speed: 330,
     gravity: 0.42, wind: 0.1, radius: 82, damage: 72, charges: 1,
     bounce: false, fuse: 3.2, color: 0xfff1a3,
+  },
+  cluster: {
+    name: 'Фейерверк', hint: 'Три кометы накрывают широкий участок', speed: 610,
+    gravity: 1.05, wind: 1, radius: 54, damage: 37, charges: 2,
+    bounce: false, fuse: 4.8, color: 0xf96ca8,
+  },
+  frost: {
+    name: 'Криосфера', hint: 'При попадании или по таймеру гасит движение задетых роботов', speed: 530,
+    gravity: 0.9, wind: 0.65, radius: 96, damage: 47, charges: 1,
+    bounce: true, fuse: 2, color: 0x7de9ff,
+  },
+  scarab: {
+    name: 'Скарабей', hint: 'Подрывник бежит вперёд и взрывается у бойца или стены', speed: 300,
+    gravity: 1, wind: 0, radius: 76, damage: 60, charges: 1,
+    bounce: false, fuse: 2.4, color: 0xa8e84e,
+  },
+  prism: {
+    name: 'Призма', hint: 'Прямой луч без ветра и падения. Сила задаёт дальность', speed: 960,
+    gravity: 0, wind: 0, radius: 44, damage: 65, charges: 1,
+    bounce: false, fuse: 0.55, color: 0xd781ff,
+  },
+  stamp: {
+    name: 'Обелиск', hint: 'Рунная печать падает сверху и пробивает до трёх слоёв', speed: 540,
+    gravity: 0.55, wind: 0, radius: 62, damage: 44, charges: 1,
+    bounce: false, fuse: 2.5, color: 0xf26551,
   },
 } as const;
 
 export type WeaponId = keyof typeof WEAPONS;
-export const LIMITED_WEAPONS = ['slag', 'hammer', 'magnet', 'mine', 'air', 'toaster'] as const;
+export const LIMITED_WEAPONS = ['slag', 'hammer', 'magnet', 'mine', 'air', 'toaster', 'cluster', 'frost', 'scarab', 'prism', 'stamp'] as const;
 export type LimitedWeapon = typeof LIMITED_WEAPONS[number];
 export const WEAPON_IDS: readonly WeaponId[] = ['bolt', ...LIMITED_WEAPONS];
+
+export function targetsFromAbove(weapon: WeaponId): boolean {
+  return weapon === 'air' || weapon === 'stamp';
+}
+
+export function acceptsFuse(weapon: WeaponId): boolean {
+  return weapon === 'slag' || weapon === 'frost';
+}
 
 export const AI_DIFFICULTIES = {
   easy: { name: 'Лёгкая', angleStep: 12, powerStep: 13, angleError: 20, powerError: 22 },

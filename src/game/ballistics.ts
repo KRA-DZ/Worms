@@ -1,4 +1,4 @@
-import { WEAPONS, type Direction, type WeaponId } from './content';
+import { acceptsFuse, targetsFromAbove, WEAPONS, type Direction, type WeaponId } from './content';
 import type { Terrain } from './terrain';
 
 export const STEP = 1 / 120;
@@ -31,15 +31,17 @@ export function airPower(width: number, x: number): number {
 
 export function launch(robot: Target, aim: Aim, weapon: WeaponId, width: number): Shot {
   const angle = aim.angle * Math.PI / 180;
+  const overhead = targetsFromAbove(weapon);
+  const crawler = weapon === 'scarab';
   const speed = WEAPONS[weapon].speed * (0.25 + 0.75 * aim.power / 100);
   return {
-    x: weapon === 'air' ? airTarget(width, aim.power) : robot.x + aim.direction * (10 + 24 * Math.cos(angle)),
-    y: weapon === 'air' ? -32 : robot.y - 24 - 24 * Math.sin(angle),
-    vx: weapon === 'air' ? 0 : Math.cos(angle) * speed * aim.direction,
-    vy: weapon === 'air' ? WEAPONS.air.speed : -Math.sin(angle) * speed,
+    x: overhead ? airTarget(width, aim.power) : robot.x + aim.direction * (crawler || weapon === 'prism' ? 8 : 10 + 24 * Math.cos(angle)),
+    y: overhead ? -32 : robot.y - (crawler ? 9 : 24 + 24 * Math.sin(angle)),
+    vx: overhead ? 0 : (crawler ? 1 : Math.cos(angle)) * speed * aim.direction,
+    vy: overhead ? WEAPONS[weapon].speed : crawler ? 0 : -Math.sin(angle) * speed,
     age: 0,
     bounced: false,
-    fuse: weapon === 'slag' ? aim.fuse : undefined,
+    fuse: acceptsFuse(weapon) ? aim.fuse : undefined,
     weapon,
     shooter: robot.id,
   };
@@ -49,6 +51,8 @@ export function advanceShot(shot: Shot, terrain: Terrain, robots: readonly Targe
   const weapon = WEAPONS[shot.weapon];
   const fuse = shot.fuse ?? weapon.fuse;
   shot.age += STEP;
+  if (shot.weapon === 'scarab') return advanceScarab(shot, terrain, robots);
+  if (shot.weapon === 'frost' && shot.age >= fuse) return 'impact';
   shot.vx += wind * weapon.wind * STEP;
   shot.vy += GRAVITY * weapon.gravity * STEP;
   const startX = shot.x;
@@ -67,6 +71,13 @@ export function advanceShot(shot: Shot, terrain: Terrain, robots: readonly Targe
     }
 
     if (terrain.solid(shot.x, shot.y)) {
+      if (shot.weapon === 'frost') {
+        shot.x -= shot.vx * STEP / slices;
+        shot.y -= shot.vy * STEP / slices;
+        shot.vx *= 0.48;
+        shot.vy = -Math.abs(shot.vy) * 0.38;
+        return Math.abs(shot.vy) > 40 ? 'bounce' : 'flying';
+      }
       if (weapon.bounce && !shot.bounced && shot.age < fuse) {
         shot.x -= shot.vx * STEP / slices;
         shot.y -= shot.vy * STEP / slices;
@@ -80,6 +91,31 @@ export function advanceShot(shot: Shot, terrain: Terrain, robots: readonly Targe
   }
 
   return shot.age >= fuse ? (shot.weapon === 'slag' ? 'impact' : 'miss') : 'flying';
+}
+
+function advanceScarab(shot: Shot, terrain: Terrain, robots: readonly Target[]): ShotResult {
+  const x = shot.x + shot.vx * STEP;
+  if (x < 0 || x >= terrain.arena.width || shot.y > terrain.arena.height + 28) return 'miss';
+
+  const feet = shot.y + 9;
+  const floor = terrain.surface(x, feet - 7);
+  const grounded = terrain.solid(shot.x, feet + 1);
+  if (terrain.solid(x, shot.y - 5)) return 'impact';
+  shot.x = x;
+  if (grounded && Math.abs(floor - feet) <= 7) {
+    shot.y = floor - 9;
+    shot.vy = 0;
+  } else {
+    shot.vy += GRAVITY * STEP;
+    shot.y = Math.min(floor - 9, shot.y + shot.vy * STEP);
+    if (shot.y === floor - 9) shot.vy = 0;
+    if (floor === terrain.arena.height && shot.y >= floor - 9) return 'miss';
+  }
+
+  return shot.age >= WEAPONS.scarab.fuse || robots.some(robot =>
+    robot.id !== shot.shooter && robot.hp > 0 && Math.abs(robot.x - x) <= 18 &&
+    shot.y >= robot.y - ROBOT_HEIGHT && shot.y <= robot.y
+  ) ? 'impact' : 'flying';
 }
 
 export function predict(

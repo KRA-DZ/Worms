@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import { Battle, BOOST_COST, MAX_TURNS, MOVE_BUDGET, type Mode } from './game/battle';
 import { SUPPLY_INTERVAL } from './game/arena-items';
 import { MATCH_KEY, MatchSlot } from './game/battle-save';
-import { arenaWithSquads, AI_DIFFICULTIES, ARENAS, ART_ASSETS, TEAMS, WEAPONS, WEAPON_IDS, type Arena, type Difficulty, type Direction, type WeaponId } from './game/content';
+import { acceptsFuse, arenaWithSquads, targetsFromAbove, AI_DIFFICULTIES, ARENAS, ART_ASSETS, TEAMS, WEAPONS, WEAPON_IDS, type Arena, type Difficulty, type Direction, type WeaponId } from './game/content';
+import { paintWeaponIcon } from './game/weapon-art';
 import { Field } from './game/field';
 import {
   AD_REWARD, CASE_PRICE, DUPLICATE_REFUND, FIGHT_REWARD, PROFILE_KEY, RARITIES, SKINS,
@@ -55,14 +56,17 @@ let noticeTimer = 0;
 type Modal = 'pause' | 'help' | 'handoff' | 'result' | 'collection' | 'replace' | null;
 let modal: Modal = null;
 
+const weaponKeys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'Z', 'X'];
+const weaponCodes = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'KeyZ', 'KeyX'];
 const weaponButtons = Object.fromEntries(WEAPON_IDS.map((id, index) => {
   const button = document.createElement('button');
   button.className = 'weapon';
   button.type = 'button';
   button.title = `${WEAPONS[id].name} · ${WEAPONS[id].hint}`;
   button.style.setProperty('--weapon-color', `#${WEAPONS[id].color.toString(16).padStart(6, '0')}`);
-  button.innerHTML = `<span class="weapon-name"><span class="weapon-glyph" aria-hidden="true">${WEAPONS[id].glyph}</span>
-    <strong>${WEAPONS[id].name}</strong></span><span class="weapon-meta"><span class="ammo"></span><kbd>${index + 1}</kbd></span>`;
+  button.innerHTML = `<span class="weapon-name"><strong>${WEAPONS[id].name}</strong></span>
+    <span class="weapon-meta"><canvas class="weapon-icon" aria-hidden="true"></canvas><span class="ammo"></span><kbd>${weaponKeys[index]}</kbd></span>`;
+  paintWeaponIcon(button.querySelector('canvas')!, id);
   button.addEventListener('click', () => selectWeapon(id));
   byId('weapons').append(button);
   return [id, button];
@@ -285,10 +289,11 @@ function updateBattle(battle: Battle): void {
   const team = TEAMS[battle.activeTeam];
   const ai = battle.mode === 'ai' && battle.activeTeam === 1;
   const fuse = byId<HTMLSelectElement>('slag-fuse');
-  byId('fuse-control').hidden = battle.weapon !== 'slag';
+  byId('fuse-control').hidden = !acceptsFuse(battle.weapon);
   fuse.disabled = !enabled;
-  fuse.value = String(battle.aim.fuse ?? 3);
-  const air = battle.weapon === 'air';
+  fuse.value = String(battle.aim.fuse ?? WEAPONS[battle.weapon].fuse);
+  const air = targetsFromAbove(battle.weapon);
+  const crawler = battle.weapon === 'scarab';
   const spec = WEAPONS[battle.weapon];
   for (const [index, color] of ['copper', 'steel'].entries()) {
     const team = index as 0 | 1;
@@ -310,17 +315,18 @@ function updateBattle(battle: Battle): void {
   supplyCaption.textContent = battle.supplies.length
     ? `Аирдроп · ${battle.supplies.length} на арене`
     : `Аирдроп · ход ${nextDrop}`;
+  angle.min = battle.weapon === 'prism' ? '0' : '5';
   angle.value = String(Math.round(battle.aim.angle));
   power.value = String(Math.round(battle.aim.power));
-  byId('angle-value').textContent = air ? '90°' : `${angle.value}°`;
+  byId('angle-value').textContent = air ? '90°' : crawler ? '—' : `${angle.value}°`;
   byId('power-title').textContent = air ? 'Цель' : 'Сила';
-  power.setAttribute('aria-label', air ? 'Цель авиаудара' : 'Сила выстрела');
+  power.setAttribute('aria-label', battle.weapon === 'air' ? 'Цель авиаудара' : air ? 'Цель обелиска' : 'Сила выстрела');
   byId('power-value').textContent = air ? `${Math.round((battle.aim.power - 10) / 0.9)}%` : `${power.value}%`;
   byId('fuel').textContent = `${Math.ceil(battle.fuel / MOVE_BUDGET * 100)}%`;
-  byId('weapon-damage').textContent = `Урон до ${spec.damage}${battle.weapon === "toaster" ? " за взрыв" : ""}`;
-  byId('weapon-detail').textContent = spec.hint;
+  byId('weapon-damage').textContent = `Урон до ${spec.damage}${['toaster', 'cluster', 'stamp'].includes(battle.weapon) ? ' за взрыв' : ''}`;
+  byId('weapon-detail').textContent = `${spec.name} · ${spec.hint}`;
   angle.disabled = power.disabled = fire.disabled = !enabled;
-  angle.disabled ||= air;
+  angle.disabled ||= air || crawler;
   byId<HTMLButtonElement>('skip-turn').disabled = !enabled;
   boost.disabled = !enabled || battle.fuel < BOOST_COST;
   for (const button of movementButtons) button.disabled = !enabled;
@@ -359,7 +365,7 @@ function help(): void {
       <div><dt>Прицел</dt><dd>Ползунок, мышь или <kbd>↑</kbd> <kbd>↓</kbd></dd></div>
       <div><dt>Разворот</dt><dd><kbd>Q</kbd></dd></div>
       <div><dt>Сила</dt><dd><kbd>−</kbd> <kbd>+</kbd></dd></div>
-      <div><dt>Оружие</dt><dd><kbd>1</kbd>–<kbd>7</kbd></dd></div>
+      <div><dt>Оружие</dt><dd><kbd>1</kbd>–<kbd>0</kbd> <kbd>Z</kbd> <kbd>X</kbd></dd></div>
       <div><dt>Выстрел</dt><dd><kbd>Space</kbd></dd></div>
     </dl>
     <p class="fine">К авиаудару можно прицелиться касанием арены. Чтобы подобрать аирдроп, подведи робота к приземлившемуся ящику.</p>`);
@@ -556,7 +562,7 @@ window.addEventListener('keydown', event => {
   const nativeKeyboardAction = interactive &&
     ((event.code === 'Space' && target.tagName !== 'INPUT') || (target.tagName === 'INPUT' && event.code.startsWith('Arrow')));
   if (nativeKeyboardAction) return;
-  const weapon = event.code.startsWith('Digit') ? WEAPON_IDS[Number(event.code.slice(5)) - 1] : undefined;
+  const weapon = WEAPON_IDS[weaponCodes.indexOf(event.code)];
   if (weapon) {
     event.preventDefault();
     selectWeapon(weapon);

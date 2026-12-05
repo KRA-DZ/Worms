@@ -133,3 +133,25 @@ test('case rewards and equipped cosmetics persist after reload', async ({ page }
   await expect(page.getByRole('button', { name: 'Снять' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: /Открыть · 40/ })).toBeDisabled();
 });
+
+test('the expanded arsenal exposes new controls, icons and keyboard shortcuts', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();
+  await expect(page.locator('#weapons button canvas')).toHaveCount(12);
+  await page.getByRole('button', { name: /Криосфера/ }).click();
+  await expect(page.locator('#slag-fuse')).toBeVisible();
+  await expect(page.locator('#slag-fuse')).toHaveValue('2');
+  await page.getByRole('button', { name: /Скарабей/ }).click();
+  await expect(page.getByRole('slider', { name: 'Угол выстрела' })).toBeDisabled();
+  await page.keyboard.press('z');
+  await expect(page.getByRole('button', { name: /Призма/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('slider', { name: 'Угол выстрела' })).toHaveAttribute('min', '0');
+  await page.keyboard.press('x');
+  await expect(page.getByRole('slider', { name: 'Цель обелиска' })).toBeEnabled();
+  await page.getByRole('button', { name: /Огонь/ }).click();
+  await expect(page.getByRole('button', { name: /Обелиск/ })).toContainText('0 зар.');
+  await expect(page.getByRole('heading', { name: 'Ход команды «Стальные»' })).toBeVisible();
+  expect(errors).toEqual([]);
+});

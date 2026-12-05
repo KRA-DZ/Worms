@@ -1,5 +1,5 @@
 import { Battle, MAX_TURNS, MOVE_BUDGET, TURN_SECONDS, type BattleCheckpoint } from './battle';
-import { arenaWithSquads, AI_DIFFICULTIES, ARENAS, LIMITED_WEAPONS, WEAPONS, WEAPON_IDS, type Arena } from './content';
+import { acceptsFuse, arenaWithSquads, AI_DIFFICULTIES, ARENAS, LIMITED_WEAPONS, WEAPONS, WEAPON_IDS, type Arena } from './content';
 import { SUPPLY_INTERVAL } from './arena-items';
 
 export const MATCH_KEY = 'last-bolt.match.v1';
@@ -59,7 +59,7 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
     (supply.kind === 'repair' || (supply.kind === 'ammo' && LIMITED_WEAPONS.includes(supply.weapon)))
   ))) return false;
 
-  if (!bounded(aim?.angle, 5, 87) || !bounded(aim?.power, 10, 100) || !direction(aim.direction)) return false;
+  if (!bounded(aim?.angle, checkpoint.weapon === 'prism' ? 0 : 5, 87) || !bounded(aim?.power, 10, 100) || !direction(aim.direction)) return false;
   if (aim.fuse !== undefined && !integer(aim.fuse, 1, 5)) return false;
   if (!WEAPON_IDS.includes(checkpoint.weapon) || !bounded(checkpoint.wind, -46, 46)) return false;
   if (!bounded(checkpoint.remaining, 0, TURN_SECONDS) || !bounded(checkpoint.fuel, 0, MOVE_BUDGET)) return false;
@@ -68,7 +68,7 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
   if (phase !== 'projectile') return projectile === null;
   return !!projectile && projectile.shooter === activeId && projectile.weapon === checkpoint.weapon &&
     typeof projectile.bounced === 'boolean' &&
-    (projectile.fuse === undefined || (projectile.weapon === 'slag' && integer(projectile.fuse, 1, 5))) &&
+    (projectile.fuse === undefined || (acceptsFuse(projectile.weapon) && integer(projectile.fuse, 1, 5))) &&
     bounded(projectile.age, 0, projectile.fuse ?? (projectile.weapon === 'slag' ? 3.2 : WEAPONS[projectile.weapon].fuse)) &&
     bounded(projectile.x, -72, arena.width + 72) && bounded(projectile.y, -1000, arena.height + 28) &&
     bounded(projectile.vx, -1000, 1000) && bounded(projectile.vy, -1000, 3000);

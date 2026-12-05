@@ -1,9 +1,10 @@
+import { BLAST_DURATION, drawBlast, drawShot, type BlastAnimation } from './weapon-effects';
 import { drawWeapon } from './weapon-art';
 import Phaser from 'phaser';
 import { ROBOT_HEIGHT, STEP, airPower, launch, predict, type Point } from './ballistics';
 import { Battle, TURN_SECONDS } from './battle';
 import { chooseShot } from './ai';
-import { AI_DIFFICULTIES, ARENAS, ART_ASSETS, TEAMS, WEAPONS, type Arena } from './content';
+import { AI_DIFFICULTIES, targetsFromAbove, ARENAS, ART_ASSETS, TEAMS, WEAPONS, type Arena } from './content';
 import { paintLandscape } from './landscape-background';
 import { paintTerrain } from './paint-terrain';
 import type { Skin } from './profile';
@@ -41,7 +42,7 @@ export class Field extends Phaser.Scene {
   private robots: Phaser.GameObjects.Image[] = [];
   private health: Phaser.GameObjects.Text[] = [];
   private sparks: Particle[] = [];
-  private pulls: (Point & { life: number })[] = [];
+  private blasts: BlastAnimation[] = [];
   private trail: Point[] = [];
   private aimTrail: Point[] = [];
   private aimKey = '';
@@ -123,7 +124,7 @@ export class Field extends Phaser.Scene {
     });
     this.trail = [];
     this.sparks = [];
-    this.pulls = [];
+    this.blasts = [];
     this.aimKey = '';
     this.accumulator = 0;
     this.uiTime = 0;
@@ -134,7 +135,7 @@ export class Field extends Phaser.Scene {
   private pointerAim(pointer: Phaser.Input.Pointer): void {
     if (!this.playerCanAim || !this.battle) return;
     const battle = this.battle;
-    if (battle.weapon === 'air') {
+    if (targetsFromAbove(battle.weapon)) {
       battle.setAim({ power: airPower(battle.arena.width, pointer.x) });
       this.ui.changed(battle);
       return;
@@ -144,7 +145,7 @@ export class Field extends Phaser.Scene {
     if (Math.hypot(dx, dy) < 18) return;
     battle.setAim({
       direction: dx < 0 ? -1 : 1,
-      angle: Math.round(Math.atan2(dy, Math.abs(dx)) * 180 / Math.PI),
+      angle: battle.weapon === 'scarab' ? undefined : Math.round(Math.atan2(dy, Math.abs(dx)) * 180 / Math.PI),
     });
     this.ui.changed(battle);
   }
@@ -219,7 +220,7 @@ export class Field extends Phaser.Scene {
       } else if (effect.type === 'blast') {
         this.effectsSound.play('blast');
         this.scatter(effect.x, effect.y, WEAPONS[effect.weapon].color, WEAPONS[effect.weapon].radius);
-        if (effect.weapon === 'magnet') this.pulls.push({ x: effect.x, y: effect.y, life: 0.46 });
+        this.blasts.push({ x: effect.x, y: effect.y, weapon: effect.weapon, origin: effect.origin, age: 0 });
         if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
           this.cameras.main.shake(170, WEAPONS[effect.weapon].radius / 28000);
         }
@@ -236,8 +237,8 @@ export class Field extends Phaser.Scene {
   }
 
   private tickParticles(dt: number): void {
-    for (const pulse of this.pulls) pulse.life -= dt;
-    this.pulls = this.pulls.filter(pulse => pulse.life > 0);
+    for (const blast of this.blasts) blast.age += dt;
+    this.blasts = this.blasts.filter(blast => blast.age < BLAST_DURATION);
     this.sparks = this.sparks.filter(particle => particle.life > 0);
     for (const particle of this.sparks) {
       particle.life -= dt;
@@ -314,8 +315,8 @@ export class Field extends Phaser.Scene {
       const startX = x + robot.facing * 10;
       const startY = y - 24;
       const weapon = isActive ? battle.weapon : 'bolt';
-      const barrel = (robot.team === 0 ? this.weaponSkin?.tint : undefined) ??
-        (isActive ? WEAPONS[weapon].color : color);
+      const barrel = isActive && weapon !== 'bolt' ? WEAPONS[weapon].color
+        : (robot.team === 0 ? this.weaponSkin?.tint : undefined) ?? color;
       const rotation = robot.facing === 1 ? -angle : Math.PI + angle;
       drawWeapon(graphics, weapon, startX + robot.facing * 12, startY, rotation, barrel, 3);
 
@@ -357,44 +358,39 @@ export class Field extends Phaser.Scene {
 
     if (this.playerCanAim) {
       const { active, aim, weapon, terrain, wind } = battle;
+      const overhead = targetsFromAbove(weapon);
       const key = [Math.round(active.x / 2), Math.round(active.y / 2), aim.angle, aim.power, aim.direction, aim.fuse, weapon, wind, terrain.revision].join(',');
       if (key !== this.aimKey) {
         this.aimKey = key;
         this.aimTrail = [];
-        predict(launch(active, aim, weapon, battle.arena.width), terrain, battle.robots, wind, this.aimTrail, weapon === 'air' ? 180 : 49);
+        predict(launch(active, aim, weapon, battle.arena.width), terrain, battle.robots, wind, this.aimTrail, overhead ? 180 : 49);
       }
       this.aimTrail.forEach((point, index) => {
         if (index < 1 || point.y < 0) return;
-        const alpha = weapon === 'air' ? 0.72 : 0.85 - index * 0.049;
+        const alpha = overhead ? 0.72 : 0.85 - index * 0.049;
         graphics.fillStyle(0xffefd0, alpha).fillRect(Math.round(point.x), Math.round(point.y), 4, 4);
       });
       const target = this.aimTrail.at(-1);
-      if (weapon === 'air' && target) {
-        graphics.lineStyle(3, WEAPONS.air.color, 0.92).strokeCircle(target.x, target.y, 13);
+      if (overhead && target) {
+        graphics.lineStyle(3, WEAPONS[weapon].color, 0.92).strokeCircle(target.x, target.y, 13);
         graphics.lineBetween(target.x - 19, target.y, target.x + 19, target.y);
       }
     }
 
     if (battle.projectile) {
-      const { x, y, weapon } = battle.projectile;
+      const { x, y } = battle.projectile;
       if (!this.paused) {
         this.trail.push({ x, y });
-        if (this.trail.length > 10) this.trail.shift();
+        if (this.trail.length > 10 && battle.projectile.weapon !== 'prism') this.trail.shift();
       }
-      const color = WEAPONS[weapon].color;
-      this.trail.forEach((point, index) => graphics.fillStyle(color, (index + 1) * 0.06).fillRect(point.x - 2, point.y - 2, 4, 4));
-      const { vx, vy } = battle.projectile;
-      drawWeapon(graphics, weapon, x, y, weapon === 'slag' || weapon === 'mine' ? time * 0.012 : Math.atan2(vy, vx), color, 2);
+      const origin = this.trail[0] ?? battle.projectile;
+      drawShot(graphics, battle.projectile, this.trail, origin);
     }
 
     for (const particle of this.sparks) {
       graphics.fillStyle(particle.color, Math.min(1, particle.life / particle.ttl * 1.8))
         .fillRect(Math.round(particle.x), Math.round(particle.y), particle.size, particle.size);
     }
-    for (const pulse of this.pulls) {
-      const fraction = pulse.life / 0.46;
-      graphics.lineStyle(3, WEAPONS.magnet.color, fraction)
-        .strokeCircle(pulse.x, pulse.y, Math.max(12, fraction * WEAPONS.magnet.radius));
-    }
+    for (const blast of this.blasts) drawBlast(graphics, blast);
   }
 }
