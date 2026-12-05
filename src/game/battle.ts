@@ -1,3 +1,4 @@
+import { DEFAULT_STYLES, restoreStyles, type TeamStyles } from './characters';
 import { targetsFromAbove, LIMITED_WEAPONS, SCRAP_YARD, WEAPONS, WEAPON_IDS, type Arena, type Difficulty, type Direction, type Team, type WeaponId } from './content';
 import { STEP, ROBOT_HEIGHT, advanceShot, damageAt, launch, type Aim, type Point, type Shot } from './ballistics';
 import { Terrain, type Crater } from './terrain';
@@ -33,6 +34,7 @@ type LimitedAmmo = Pick<Ammo, 'slag' | 'hammer'> & Partial<Omit<Ammo, 'bolt' | '
 
 export interface BattleCheckpoint {
   version: 1;
+  teamStyles?: TeamStyles;
   mode: Mode;
   arenaId: string;
   difficulty: Difficulty;
@@ -94,6 +96,7 @@ export class Battle {
     readonly arena: Arena = SCRAP_YARD,
     private readonly random = Math.random,
     readonly difficulty: Difficulty = 'normal',
+    readonly teamStyles: TeamStyles = DEFAULT_STYLES,
   ) {
     this.terrain = new Terrain(arena);
     this.robots = arena.spawn.flatMap((starts, index) => {
@@ -121,6 +124,7 @@ export class Battle {
     if (this.phase === 'finished') return null;
     return {
       version: 1,
+      teamStyles: this.teamStyles,
       mode: this.mode,
       arenaId: this.arena.id,
       difficulty: this.difficulty,
@@ -147,7 +151,7 @@ export class Battle {
   }
 
   static resume(checkpoint: BattleCheckpoint, arena: Arena, random = Math.random): Battle {
-    const battle = new Battle(checkpoint.mode, arena, random, checkpoint.difficulty);
+    const battle = new Battle(checkpoint.mode, arena, random, checkpoint.difficulty, restoreStyles(checkpoint.teamStyles));
     for (const [x, y, radius] of checkpoint.craters) battle.terrain.carve(x, y, radius);
     checkpoint.robots.forEach(({ id, team, hp, x, y, vx, vy, facing }, index) => {
       battle.robots[index] = { id, team, hp, x, y, vx, vy, facing };

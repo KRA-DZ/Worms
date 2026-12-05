@@ -526,3 +526,11 @@ input[type='range'] { width: 100%; height: 23px; margin: 0; accent-color: var(--
   #weapon-preview { display: block; width: 78px; height: 39px; object-fit: contain; image-rendering: pixelated; }
   .weapon-detail { margin: 0; }
 }
+
+.menu { overflow-y: auto; align-items: safe center; }
+.team-styles { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.team-style { width: 145px; padding: 6px; border-top: 3px solid var(--team); border-radius: 4px; background: #251f25ed; text-align: center; }
+.team-style strong { color: var(--team); font-size: .78rem; }
+.team-style div { display: flex; align-items: center; justify-content: space-between; }
+.team-style button { padding: 0; width: 34px; min-height: 44px; color: white; background: transparent; border: 0; font-size: 1.6rem; cursor: pointer; }
+.team-style span { font-size: .75rem; }

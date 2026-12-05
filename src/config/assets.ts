@@ -1,3 +1,4 @@
+import { CHARACTER_IDS } from '../game/characters';
 import { WEAPON_IDS, type Arena, type WeaponId } from '../game/content';
 
 function spriteFile(name: string): string {
@@ -32,12 +33,17 @@ export const projectileSprite = (weapon: WeaponId): string => 'projectile_' + (w
 export const blastSprite = (weapon: WeaponId): string => 'blast_' + weapon;
 export const arenaBackdrop = (arena: Arena): string => 'background_' + (arena.landscape ?? arena.background);
 
-export const IMAGE_FILES = Object.fromEntries([
+const spriteKeys = [
   ...Object.values(SPRITES),
   'background_yard', 'background_shipyard', 'background_islands', 'background_citadel',
   ...WEAPON_IDS.map(weaponSprite),
   ...WEAPON_IDS.map(projectileSprite),
-].map(key => [key, spriteFile(key)]));
+];
+
+export const IMAGE_FILES: Record<string, string> = Object.fromEntries([
+  ...spriteKeys.map(key => [key, spriteFile(key)] as const),
+  ...CHARACTER_IDS.map(id => [id, `characters/${id}.png`] as const),
+]);
 
 export const BLAST_FRAMES = WEAPON_IDS.map(weapon => {
   const key = blastSprite(weapon);

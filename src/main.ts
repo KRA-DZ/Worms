@@ -1,3 +1,4 @@
+import { CHARACTERS, CHARACTER_IDS, DEFAULT_STYLES, type CharacterId } from './game/characters';
 import Phaser from 'phaser';
 import { Battle, BOOST_COST, MAX_TURNS, MOVE_BUDGET, type Mode } from './game/battle';
 import { SUPPLY_INTERVAL } from './game/arena-items';
@@ -39,6 +40,31 @@ const power = byId<HTMLInputElement>('power');
 const fire = byId<HTMLButtonElement>('fire');
 const boost = byId<HTMLButtonElement>('boost');
 const supplyCaption = byId('supply-caption');
+
+const selectedStyles: [CharacterId, CharacterId] = [...DEFAULT_STYLES];
+TEAMS.forEach((team, index) => {
+  const panel = document.createElement('section');
+  panel.className = 'team-style';
+  panel.style.setProperty('--team', team.color);
+  const title = `Команда ${index + 1} · ${team.name}`;
+  panel.setAttribute('aria-label', title);
+  panel.innerHTML = `<strong>${title}</strong><div><button type="button" aria-label="${title}, предыдущий стиль">‹</button>
+    <img alt="" width="58" height="58"><button type="button" aria-label="${title}, следующий стиль">›</button></div>
+    <span aria-live="polite"></span>`;
+  const render = () => {
+    const id = selectedStyles[index];
+    panel.querySelector('img')!.src = assetUrl(IMAGE_FILES[id]);
+    panel.querySelector('span')!.textContent = `${id} — ${CHARACTERS[id].name}`;
+  };
+  panel.querySelectorAll('button').forEach((button, direction) => button.onclick = () => {
+    const choices = CHARACTER_IDS.filter(id => id !== selectedStyles[1 - index]);
+    const next = choices.indexOf(selectedStyles[index]) + (direction ? 1 : -1);
+    selectedStyles[index] = choices[(next + choices.length) % choices.length];
+    render();
+  });
+  byId('team-styles').append(panel);
+  render();
+});
 
 const profile = readProfile({ getItem: key => localStorage.getItem(key) });
 const matchSlot = new MatchSlot({
@@ -224,7 +250,7 @@ function handoff(battle: Battle): void {
 
 function startNew(mode: Mode): void {
   const difficulty = mode === 'ai' ? difficultySelect.value as Difficulty : 'normal';
-  enterBattle(new Battle(mode, arenaWithSquads(selectedArena(), Number(squadSelect.value)), Math.random, difficulty));
+  enterBattle(new Battle(mode, arenaWithSquads(selectedArena(), Number(squadSelect.value)), Math.random, difficulty, [...selectedStyles]));
 }
 
 function requestNew(mode: Mode): void {

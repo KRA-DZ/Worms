@@ -1,3 +1,5 @@
+import { CharacterPose } from './character-pose';
+import { CHARACTERS } from './characters';
 import { arenaBackdrop, BLAST_FRAMES, blastSprite, IMAGE_FILES, projectileSprite, SPRITES, weaponSprite } from '../config/assets';
 import { BLAST_DURATION, drawBlast, drawShot, type BlastAnimation } from './weapon-effects';
 import Phaser from 'phaser';
@@ -39,6 +41,7 @@ export class Field extends Phaser.Scene {
   private groundImage!: Phaser.GameObjects.Image;
   private graphics!: Phaser.GameObjects.Graphics;
   private robots: Phaser.GameObjects.Image[] = [];
+  private poses: CharacterPose[] = [];
   private weapons: Phaser.GameObjects.Image[] = [];
   private overlays: Phaser.GameObjects.Image[] = [];
   private overlayCount = 0;
@@ -114,9 +117,10 @@ export class Field extends Phaser.Scene {
     this.weapons = [];
     this.health.forEach(text => text.destroy());
     this.health = [];
+    this.poses = battle.robots.map(robot => new CharacterPose(robot));
     this.robots = battle.robots.map((robot, index) => {
-      const sprite = this.add.image(0, 0, robot.team === 0 ? SPRITES.copper : SPRITES.steel)
-        .setOrigin(0.5, 31 / 32).setDepth(2).setDisplaySize(36, 48);
+      const sprite = this.add.image(0, 0, battle.teamStyles[robot.team])
+        .setOrigin(0.5, 126 / 128).setDepth(2);
       this.weapons.push(this.add.image(0, 0, weaponSprite('bolt')).setDepth(4).setDisplaySize(41, 20));
       const text = this.add.text(0, 0, '', {
         fontFamily: 'monospace', fontSize: '16px', fontStyle: 'bold', color: '#f5eee4',
@@ -178,7 +182,7 @@ export class Field extends Phaser.Scene {
       }
     }
     if (!this.paused) this.tickParticles(Math.min(elapsed / 1000, 0.06));
-    this.draw(time);
+    if (!this.paused) this.draw(time, Math.min(elapsed / 1000, 0.06));
   }
 
   private takeAiTurn(battle: Battle): void {
@@ -295,7 +299,7 @@ export class Field extends Phaser.Scene {
       .setFlip(false, false).setAlpha(1).setVisible(true);
   }
 
-  private draw(time: number): void {
+  private draw(time: number, dt = 0): void {
     const battle = this.displayBattle;
     if (this.drawnRevision !== battle.terrain.revision) {
       const context = this.ground.context;
@@ -326,27 +330,27 @@ export class Field extends Phaser.Scene {
       if (robot.hp <= 0) return;
 
       const walking = isActive && battle.moveDirection !== 0 && battle.phase === 'aim' && !this.paused;
-      const bob = walking ? Math.abs(Math.sin(time * 0.02)) * 2.5 : 0;
-      const x = Math.round(robot.x);
-      const y = Math.round(robot.y - bob);
-      const texture = robot.team === 0 && this.robotSkin
-        ? this.recolorTexture(SPRITES.copper, this.robotSkin.tint)
-        : robot.team === 0 ? SPRITES.copper : SPRITES.steel;
-      if (sprite.texture.key !== texture) sprite.setTexture(texture);
-      const tilt = walking ? Math.sin(time * 0.02) * 0.06 : Math.max(-0.2, Math.min(0.2, robot.vx / 1100));
-      sprite.setPosition(x, y).setFlipX(robot.facing === -1).setRotation(tilt);
+      const id = battle.teamStyles[robot.team];
+      const pose = this.poses[index].update(robot, battle.terrain, walking, dt);
+      const x = robot.x, y = pose.y;
+      const texture = robot.team === 0 && this.robotSkin ? this.recolorTexture(id, this.robotSkin.tint) : id;
+      sprite.setTexture(texture).setPosition(x, y).setScale(pose.sx, pose.sy).setRotation(pose.rotation)
+        .setAlpha(pose.flash ? 0.5 : 1);
       const color = teamColors[robot.team];
       const angle = isActive ? battle.aim.angle * Math.PI / 180 : 0.12;
-      const startX = x + robot.facing * 10;
-      const startY = y - 24;
+      const [handX, handY] = CHARACTERS[id].hand;
+      const dx = (handX - 64) * pose.sx, dy = (handY - 126) * pose.sy;
+      const startX = x + dx * Math.cos(pose.rotation) - dy * Math.sin(pose.rotation);
+      const startY = y + dx * Math.sin(pose.rotation) + dy * Math.cos(pose.rotation);
       const weapon = isActive ? battle.weapon : 'bolt';
       const base = weaponSprite(weapon);
       const skinTint = robot.team === 0 ? this.weaponSkin?.tint : teamColors[1];
       const heldTexture = weapon === 'bolt' && skinTint !== undefined ? this.recolorTexture(base, skinTint) : base;
-      const rotation = robot.facing === 1 ? -angle : Math.PI + angle;
+      const facingLeft = pose.sx < 0;
+      const rotation = pose.rotation + (facingLeft ? Math.PI + angle : -angle);
       held.setTexture(heldTexture);
       held.setScale(Math.min(41 / held.width, 26 / held.height))
-        .setPosition(startX + robot.facing * 12, startY).setRotation(rotation).setFlipY(robot.facing === -1);
+        .setOrigin(0.14, 0.65).setPosition(startX, startY).setRotation(rotation).setFlipY(facingLeft);
 
       if (!this.battle) return;
       graphics.fillStyle(0x24212a, 0.9).fillRect(x - 21, y - 55, 42, 7);

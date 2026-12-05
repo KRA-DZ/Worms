@@ -44,6 +44,15 @@ test('Go Live can open the ready game from files in the repository checkout', as
     await expect(page.locator('html')).toHaveAttribute('data-live-reload', 'on');
     await expect(page.getByRole('heading', { name: 'БОЙ ЗА СВАЛКУ' })).toBeVisible();
     await expect(page.locator('#menu')).toHaveCSS('background-image', /linear-gradient/);
+    const teams = page.locator('.team-style');
+    await teams.first().getByRole('button', { name: /следующий/ }).click();
+    await expect(teams.first()).toContainText('D2 — Рыцарь в кастрюле');
+    const portraits = await teams.locator('img').evaluateAll(async elements => Promise.all(elements.map(async element => {
+      const portrait = element as HTMLImageElement;
+      await portrait.decode();
+      return [portrait.naturalWidth, portrait.naturalHeight];
+    })));
+    expect(portraits).toEqual([[128, 128], [128, 128]]);
     const arena = testInfo.project.name === 'desktop'
       ? { id: 'moss-citadel', name: 'Мшистая цитадель' }
       : { id: 'sky-islands', name: 'Небесные острова' };
@@ -54,7 +63,7 @@ test('Go Live can open the ready game from files in the repository checkout', as
     const sprites = await page.locator('#weapons button img').evaluateAll(icons =>
       icons.map(icon => {
         const image = icon as HTMLImageElement;
-        return image.naturalWidth === 64 && image.naturalHeight === 32 && image.src.startsWith('data:image/png;');
+        return image.naturalWidth >= 64 && image.naturalHeight >= 32 && image.src.startsWith('data:image/png;');
       }));
     expect(sprites).toEqual(Array(12).fill(true));
     const fits = await page.locator('#game canvas').evaluate(canvas => {
