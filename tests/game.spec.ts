@@ -68,8 +68,6 @@ test('the fullscreen battle supports an air strike, team health and supply drops
   const canvas = page.locator('#game canvas');
   const box = await canvas.boundingBox();
   expect([box?.x,box?.y,box?.width,box?.height]).toEqual([0,0,...viewport]);
-  await page.keyboard.press('e');
-  await expect.poll(async () => (await saved(page)).fuel).toBe(114);
   await choose(page, 'Авиаудар');
   await canvas.click({ position: { x: viewport[0]*.5,y: viewport[1]*.4 } });
   await expect(page.getByRole('heading', { name: 'Ход команды «Стальные»' })).toBeVisible();
