@@ -8,7 +8,7 @@ interface Choice {
   weapon: WeaponId;
   score: number;
 }
-const scarcity: Record<WeaponId, number> = { bolt: 0, slag: 10, hammer: 17, magnet: 7, mine: 9, air: 23, toaster: 15, cluster: 15, frost: 12, scarab: 12, prism: 19, stamp: 26 };
+const scarcity: Record<WeaponId, number> = { prod: 0, bat: 4, drill: 5, bolt: 0, slag: 10, hammer: 17, magnet: 7, mine: 9, air: 23, toaster: 15, cluster: 15, frost: 12, scarab: 12, prism: 19, stamp: 26 };
 
 export function chooseShot(battle: Battle): Choice {
   const shooter = battle.active;
@@ -36,8 +36,15 @@ export function chooseShot(battle: Battle): Choice {
     if (score > best.score) best = { aim, weapon, score };
   }
 
+  const close = enemies.find(enemy => Math.abs(enemy.x-shooter.x) < 48 && Math.abs(enemy.y-shooter.y) < 35);
+  if (close && battle.ammo[shooter.team].bat > 0) {
+    const direction = close.x > shooter.x ? 1 : -1;
+    if (!battle.terrain.solid((close.x+shooter.x)/2, shooter.y-20))
+      return { weapon:'bat', aim:{direction,angle:38,power:100}, score:40 };
+  }
   for (const direction of directions) {
     for (const weapon of WEAPON_IDS) {
+      if (weapon === 'prod' || weapon === 'drill' || weapon === 'bat') continue;
       if (targetsFromAbove(weapon) || battle.ammo[shooter.team][weapon] === 0) continue;
       const maxAngle = weapon === 'scarab' ? 5 : 82;
       for (let angle = weapon === 'prism' ? 0 : weapon === 'scarab' ? 5 : 12; angle <= maxAngle; angle += difficulty.angleStep) {

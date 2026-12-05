@@ -69,12 +69,15 @@ export const WEAPONS = {
     gravity: 0.55, wind: 0, radius: 62, damage: 44, charges: 1,
     bounce: false, fuse: 2.5, color: 0xf26551,
   },
+  prod: { name: 'Тык', hint: 'Сдвигает противника без урона', speed: 0, gravity: 0, wind: 0, radius: 40, damage: 0, charges: Infinity, bounce: false, fuse: 0, color: 0xffc867 },
+  bat: { name: 'Бита', hint: 'Отбрасывает ближайшего бойца под углом прицела', speed: 0, gravity: 0, wind: 0, radius: 51, damage: 25, charges: 3, bounce: false, fuse: 0, color: 0xec9071 },
+  drill: { name: 'Бур', hint: 'Прокладывает проход в направлении прицела за 2,5 секунды', speed: 0, gravity: 0, wind: 0, radius: 34, damage: 0, charges: 3, bounce: false, fuse: 0, color: 0x85e6de },
 } as const;
 
 export type WeaponId = keyof typeof WEAPONS;
-export const LIMITED_WEAPONS = ['slag', 'hammer', 'magnet', 'mine', 'air', 'toaster', 'cluster', 'frost', 'scarab', 'prism', 'stamp'] as const;
+export const LIMITED_WEAPONS = ['slag', 'hammer', 'magnet', 'mine', 'air', 'toaster', 'cluster', 'frost', 'scarab', 'prism', 'stamp', 'bat', 'drill'] as const;
 export type LimitedWeapon = typeof LIMITED_WEAPONS[number];
-export const WEAPON_IDS: readonly WeaponId[] = ['bolt', ...LIMITED_WEAPONS];
+export const WEAPON_IDS: readonly WeaponId[] = ['bolt', ...LIMITED_WEAPONS, 'prod'];
 
 export function targetsFromAbove(weapon: WeaponId): boolean {
   return weapon === 'air' || weapon === 'stamp';
@@ -108,6 +111,8 @@ export interface Arena {
   readonly regions?: readonly TerrainRegion[];
   readonly landscape?: 'islands' | 'citadel';
   readonly platforms?: ReadonlyArray<readonly [left: number, top: number, right: number, bottom: number]>;
+  readonly layoutSeed?: number;
+  readonly spawnDepth?: Readonly<Record<number,number>>;
   readonly extraSpawn?: readonly [readonly number[], readonly number[]];
   readonly spawn: readonly [readonly number[], readonly number[]];
   readonly palette: {

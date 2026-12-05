@@ -59,13 +59,13 @@ test('Go Live can open the ready game from files in the repository checkout', as
     await page.getByLabel('Арена', { exact: true }).selectOption(arena.id);
     await page.getByRole('button', { name: 'Играть против ИИ' }).click();
     await expect(page.locator('#arena-name')).toHaveText(arena.name);
-    await expect(page.getByRole('timer', { name: 'Время хода' })).toHaveText(/^2[0-8]$/);
+    await expect(page.getByRole('timer', { name: 'Время хода' })).toHaveText(/^4[0-5]$/);
     const sprites = await page.locator('#weapons button img').evaluateAll(icons =>
       icons.map(icon => {
         const image = icon as HTMLImageElement;
         return image.naturalWidth >= 64 && image.naturalHeight >= 32 && image.src.startsWith('data:image/png;');
       }));
-    expect(sprites).toEqual(Array(12).fill(true));
+    expect(sprites).toEqual(Array(15).fill(true));
     const fits = await page.locator('#game canvas').evaluate(canvas => {
       const field = canvas.parentElement!.getBoundingClientRect();
       const bounds = canvas.getBoundingClientRect();

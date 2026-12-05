@@ -12,7 +12,7 @@ export class Sound {
     if (this.context?.state === 'running') void this.context.suspend().catch(() => undefined);
   }
 
-  play(kind: 'shot' | 'blast' | 'jump' | 'bounce' | 'select'): void {
+  play(kind: 'shot' | 'blast' | 'jump' | 'bounce' | 'select' | 'land' | 'tick' | 'splash'): void {
     const context = this.context;
     if (this.muted || !context || context.state !== 'running') return;
     const time = context.currentTime;
@@ -39,6 +39,7 @@ export class Sound {
     }
 
     const [start, end, duration] = {
+      tick: [840,590,.055], land: [110,44,.16], splash: [270,57,.29],
       shot: [250, 58, 0.13],
       jump: [115, 370, 0.15],
       bounce: [330, 170, 0.12],

@@ -1,3 +1,4 @@
+import { tacticalArena } from './game/tactical-arena';
 import { CHARACTERS, CHARACTER_IDS, DEFAULT_STYLES, type CharacterId } from './game/characters';
 import Phaser from 'phaser';
 import { Battle, BOOST_COST, MAX_TURNS, type Mode } from './game/battle';
@@ -94,11 +95,41 @@ const weaponButtons = Object.fromEntries(WEAPON_IDS.map((id, index) => {
   button.title = `${WEAPONS[id].name} · ${WEAPONS[id].hint}`;
   button.style.setProperty('--weapon-color', `#${WEAPONS[id].color.toString(16).padStart(6, '0')}`);
   button.innerHTML = `<img class="weapon-icon" src="${assetUrl(IMAGE_FILES[weaponSprite(id)])}" alt="" /><span class="ammo"></span>`;
-  button.title += ` · ${weaponKeys[index]}`;
+  if (weaponKeys[index]) button.title += ` · ${weaponKeys[index]}`;
   button.addEventListener('click', () => selectWeapon(id));
   byId('weapons').append(button);
   return [id, button];
 })) as Record<WeaponId, HTMLButtonElement>;
+const categories: [string, WeaponId[]][] = [
+  ['Взрывчатка', ['slag','mine','cluster','frost','scarab']],
+  ['Огнестрел', ['bolt','prism','magnet','toaster','hammer']],
+  ['Ближний бой', ['prod','bat']],
+  ['Авиаудары', ['air','stamp']],
+  ['Инструменты', ['drill']],
+];
+let inspected: WeaponId | null = null;
+for (const [name, ids] of categories) {
+  const section = document.createElement('section');
+  section.className = 'weapon-category';
+  const heading = document.createElement('h3');
+  heading.textContent = name;
+  section.append(heading);
+  for (const id of ids) {
+    const button = weaponButtons[id];
+    const inspect = () => { inspected = id; if (field.battle) describeWeapon(field.battle,id); };
+    button.addEventListener('pointerenter', inspect);
+    button.addEventListener('focus', inspect);
+    section.append(button);
+  }
+  byId('weapons').append(section);
+}
+
+function describeWeapon(b: Battle,id: WeaponId): void {
+  byId('inventory-name').textContent = WEAPONS[id].name;
+  byId('inventory-hint').textContent = WEAPONS[id].hint;
+  const count = b.ammo[b.activeTeam][id];
+  byId('inventory-count').textContent = Number.isFinite(count) ? `×${count}` : '∞';
+}
 const movementButtons = ['move-left', 'jump', 'move-right', 'flip'].map(id => byId<HTMLButtonElement>(id));
 
 ARENAS.forEach(arena => arenaSelect.add(new Option(arena.name, arena.id)));
@@ -251,7 +282,8 @@ function handoff(battle: Battle): void {
 
 function startNew(mode: Mode): void {
   const difficulty = mode === 'ai' ? difficultySelect.value as Difficulty : 'normal';
-  enterBattle(new Battle(mode, arenaWithSquads(selectedArena(), Number(squadSelect.value)), Math.random, difficulty, [...selectedStyles]));
+  const arena = tacticalArena(arenaWithSquads(selectedArena(), Number(squadSelect.value)), Math.floor(Math.random()*0x100000000));
+  enterBattle(new Battle(mode, arena, Math.random, difficulty, [...selectedStyles], Number(byId<HTMLSelectElement>('turn-duration').value)));
 }
 
 function requestNew(mode: Mode): void {
@@ -275,6 +307,7 @@ function enterBattle(battle: Battle, resume = false): void {
   saveInterrupted = false;
   checkpointAt = -Infinity;
   checkpointPhase = '';
+  byId<HTMLSelectElement>('turn-duration').value = String(battle.turnSeconds);
   arenaSelect.value = battle.arena.id;
   squadSelect.value = String(battle.arena.spawn[0].length);
   if (battle.mode === 'ai') difficultySelect.value = battle.difficulty;
@@ -320,6 +353,10 @@ function updateBattle(battle: Battle): void {
   byId('active-robot').textContent = `Робот №${battle.activeId - (battle.activeTeam === 1 ? battle.arena.spawn[0].length : 0) + 1}`;
   checkpoint(battle);
   const enabled = field.playerCanAim;
+  const retreat = byId('retreat-clock');
+  retreat.hidden = battle.retreat <= 0;
+  if (!retreat.hidden) retreat.textContent = `Отступление: ${battle.retreat.toFixed(1)}с`;
+  if (battle.inventoryOpen) describeWeapon(battle,inspected ?? battle.weapon);
   const team = TEAMS[battle.activeTeam];
   byId('turn-clock').style.borderBottomColor = team.color;
   const ai = battle.mode === 'ai' && battle.activeTeam === 1;
@@ -338,7 +375,7 @@ function updateBattle(battle: Battle): void {
     bar.max = battle.arena.spawn[team].length * 100;
     bar.value = health;
   }
-  byId('turn-clock').textContent = battle.phase === 'aim' ? String(Math.ceil(battle.remaining)).padStart(2, '0') : '–';
+  byId('turn-clock').textContent = String(Math.ceil(battle.remaining)).padStart(2, '0');
   byId('turn-clock').classList.toggle('urgent', battle.phase === 'aim' && battle.remaining <= 7);
   const caption = battle.phase === 'aim' ? ai ? 'Ход ИИ' : `Ход ${battle.turn} · ${team.name}` : battle.status;
   byId('turn-label').textContent = caption;
@@ -368,8 +405,8 @@ function updateBattle(battle: Battle): void {
   byId('current-ammo').textContent = Number.isFinite(ammo) ? String(ammo) : '∞';
   if (!enabled) inventory(false);
   byId<HTMLButtonElement>('skip-turn').disabled = !enabled;
-  boost.disabled = !enabled || battle.fuel < BOOST_COST;
-  for (const button of movementButtons) button.disabled = !enabled;
+  boost.disabled = !field.playerCanMove || battle.fuel < BOOST_COST;
+  for (const button of movementButtons) button.disabled = !field.playerCanMove;
   for (const id of WEAPON_IDS) {
     const button = weaponButtons[id];
     const count = battle.ammo[battle.activeTeam][id];
@@ -478,6 +515,14 @@ function changeAim(change: Parameters<Battle['setAim']>[0]): void {
 
 function inventory(open: boolean): void {
   const panel = byId('inventory');
+  if (field.battle) {
+    field.battle.inventoryOpen = open;
+    if (open) {
+      field.battle.moveDirection = 0;
+      inspected = null;
+      describeWeapon(field.battle,field.battle.weapon);
+    }
+  }
   panel.inert = !open;
   panel.classList.toggle('open', open);
   byId('inventory-toggle').setAttribute('aria-expanded', String(open));
@@ -592,23 +637,23 @@ byId('skip-turn').addEventListener('click', () => {
   if (field.playerCanAim) field.battle?.skip();
 });
 byId('jump').addEventListener('click', () => {
-  if (field.playerCanAim) field.battle?.jump();
+  if (field.playerCanMove) field.battle?.jump();
 });
 boost.addEventListener('click', () => {
-  if (field.playerCanAim) field.battle?.boost();
+  if (field.playerCanMove) field.battle?.boost();
 });
 byId('flip').addEventListener('click', () => {
-  if (field.playerCanAim) field.battle?.jump(true);
+  if (field.playerCanMove) field.battle?.jump(true);
 });
 
 function move(direction: 0 | Direction): void {
-  if (field.battle && (direction === 0 || field.playerCanAim)) field.battle.moveDirection = direction;
+  if (field.battle && (direction === 0 || field.playerCanMove)) field.battle.moveDirection = direction;
 }
 
 for (const [id, direction] of [['move-left', -1], ['move-right', 1]] as const) {
   const button = byId<HTMLButtonElement>(id);
   button.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || !field.playerCanAim) return;
+    if (event.button !== 0 || !field.playerCanMove) return;
     button.setPointerCapture(event.pointerId);
     move(direction);
   });
@@ -618,7 +663,7 @@ for (const [id, direction] of [['move-left', -1], ['move-right', 1]] as const) {
     });
   }
   button.addEventListener('click', event => {
-    if (event.detail !== 0 || !field.playerCanAim) return;
+    if (event.detail !== 0 || !field.playerCanMove) return;
     move(direction);
     window.setTimeout(() => {
       if (field.battle?.moveDirection === direction) move(0);
@@ -634,8 +679,13 @@ window.addEventListener('keydown', event => {
     if (!byId('inventory').inert) inventory(false); else pause();
     return;
   }
-  if (!field.playerCanAim) return;
-  if (!byId('inventory').inert && event.code === 'Space') return;
+  if (event.shiftKey && event.code.startsWith('Arrow')) {
+    event.preventDefault();
+    field.inspect(event.code==='ArrowLeft'?80:event.code==='ArrowRight'?-80:0,event.code==='ArrowUp'?80:event.code==='ArrowDown'?-80:0);
+    return;
+  }
+  if (!field.playerCanAim && !field.playerCanMove) return;
+  if (!byId('inventory').inert && !weaponCodes.includes(event.code)) return;
   const target = event.target as HTMLElement;
   if (target.closest('select') || (target.matches('button:focus-visible') && ['Enter','Space'].includes(event.code))) return;
   const weapon = WEAPON_IDS[weaponCodes.indexOf(event.code)];

@@ -6,7 +6,7 @@ import { arenaBackdrop, BLAST_FRAMES, blastSprite, IMAGE_FILES, projectileSprite
 import { BLAST_DURATION, drawBlast, drawShot, type BlastAnimation } from './weapon-effects';
 import Phaser from 'phaser';
 import { ROBOT_HEIGHT, STEP, airPower, launch, predict, type Point } from './ballistics';
-import { Battle, TURN_SECONDS } from './battle';
+import { Battle } from './battle';
 import { chooseShot } from './ai';
 import { AI_DIFFICULTIES, targetsFromAbove, ARENAS, WEAPONS, type Arena } from './content';
 import { paintTerrain } from './paint-terrain';
@@ -104,6 +104,15 @@ export class Field extends Phaser.Scene {
     const battle = this.battle;
     return !!battle && !this.paused && battle.phase === 'aim' &&
       (battle.mode === 'local' || battle.activeTeam === 0);
+  }
+
+  get playerCanMove(): boolean {
+    const b = this.battle;
+    return !!b && b.canMove && !this.paused && (b.mode === 'local' || b.activeTeam === 0);
+  }
+
+  inspect(dx: number, dy: number): void {
+    this.cameraRig.pan(dx, dy, this.cameras.main.zoom);
   }
 
   private selectArena(battle: Battle): void {
@@ -216,7 +225,7 @@ export class Field extends Phaser.Scene {
   }
 
   private pointerAim(pointer: Point): void {
-    if (!this.playerCanAim || !this.battle) return;
+    if (!this.playerCanAim || !this.battle || this.battle.inventoryOpen) return;
     const battle = this.battle;
     if (targetsFromAbove(battle.weapon)) {
       battle.setAim({ power: airPower(battle.arena.width, pointer.x) });
@@ -239,6 +248,11 @@ export class Field extends Phaser.Scene {
       this.accumulator += Math.min(elapsed / 1000, 0.25);
       if (battle.mode === 'ai' && battle.activeTeam === 1 && battle.phase === 'aim') this.takeAiTurn(battle);
 
+      if (battle.mode === 'ai' && battle.activeTeam === 1 && battle.retreat > 0) {
+        const dir = battle.aim.direction === 1 ? -1 : 1;
+        const ahead = battle.active.x + dir*23;
+        battle.moveDirection = Math.abs(battle.terrain.surface(ahead,battle.active.y-12)-battle.active.y) < 14 ? dir : 0;
+      }
       while (this.accumulator >= STEP) {
         this.accumulator -= STEP;
         battle.step();
@@ -265,7 +279,7 @@ export class Field extends Phaser.Scene {
   }
 
   private takeAiTurn(battle: Battle): void {
-    const elapsed = TURN_SECONDS - battle.remaining;
+    const elapsed = battle.turnSeconds - battle.remaining;
     if (elapsed < 0.7) return;
     const supply = battle.supplies.find(item =>
       (item.kind === 'ammo' || battle.active.hp < 100) &&
@@ -298,7 +312,15 @@ export class Field extends Phaser.Scene {
 
   private playEffects(battle: Battle): void {
     for (const effect of battle.effects.splice(0)) {
-      if (effect.type === 'shot') {
+      if (effect.type === 'land' || effect.type === 'tick') this.effectsSound.play(effect.type);
+      else if (effect.type === 'fall') {
+        this.effectsSound.play('splash');
+        for (let i=0;i<20;i++) {
+          const life = .3 + Math.random()*.4;
+          this.sparks.push({x:effect.x,y:effect.y,vx:(Math.random()-.5)*115,vy:-50-Math.random()*130,
+            life,ttl:life,size:3+i%3,color:i%2 ? 0xb9f9ff : 0x55c7e9});
+        }
+      } else if (effect.type === 'shot') {
         this.trail = [];
         this.effectsSound.play('shot');
       } else if (effect.type === 'bounce' || effect.type === 'jump') {
@@ -384,7 +406,20 @@ export class Field extends Phaser.Scene {
     const battle = this.displayBattle;
     if (this.drawnRevision !== battle.terrain.revision) {
       const context = this.ground.context;
-      paintTerrain(context, battle.terrain);
+      const { craters, columns, rows } = battle.terrain;
+      const size = battle.arena.cellSize;
+      const dirty = this.drawnRevision < 0 ? [] : craters.slice(this.drawnRevision);
+      const rect = dirty.length ? {
+        left: Math.max(0, Math.floor(Math.min(...dirty.map(([x,,r]) => x-r-12))/size)),
+        top: Math.max(0, Math.floor(Math.min(...dirty.map(([,y,r]) => y-r-12))/size)),
+        right: Math.min(columns, Math.ceil(Math.max(...dirty.map(([x,,r]) => x+r+12))/size)),
+        bottom: Math.min(rows, Math.ceil(Math.max(...dirty.map(([,y,r]) => y+r+12))/size)),
+      } : { left:0,top:0,right:columns,bottom:rows };
+      context.save();
+      context.beginPath();
+      context.rect(rect.left*size,rect.top*size,(rect.right-rect.left)*size,(rect.bottom-rect.top)*size);
+      context.clip();
+      paintTerrain(context, battle.terrain,rect);
       const grain = this.textures.get(SPRITES.terrain).getSourceImage() as HTMLImageElement;
       const pattern = context.createPattern(grain, 'repeat');
       if (pattern) {
@@ -400,6 +435,7 @@ export class Field extends Phaser.Scene {
         context.strokeStyle = '#281c23bb'; context.lineWidth = 9;
         context.beginPath(); context.arc(x,y,r,0,Math.PI*2); context.stroke();
       }
+      context.restore();
       context.restore();
       this.ground.refresh();
       this.drawnRevision = battle.terrain.revision;
@@ -421,7 +457,7 @@ export class Field extends Phaser.Scene {
       label.setVisible(robot.hp > 0 && this.battle !== null);
       if (robot.hp <= 0) return;
 
-      const walking = isActive && battle.moveDirection !== 0 && battle.phase === 'aim' && !this.paused;
+      const walking = isActive && battle.moveDirection !== 0 && battle.canMove && !this.paused;
       const id = battle.teamStyles[robot.team];
       const pose = this.poses[index].update(robot, battle.terrain, walking, dt);
       const x = robot.x, y = pose.y;
@@ -440,9 +476,15 @@ export class Field extends Phaser.Scene {
       const heldTexture = weapon === 'bolt' && skinTint !== undefined ? this.recolorTexture(base, skinTint) : base;
       const facingLeft = pose.sx < 0;
       const rotation = pose.rotation + (facingLeft ? Math.PI + angle : -angle);
+      const elapsedStrike = 4 - battle.retreat;
+      const swing = isActive && battle.retreat > 0 && elapsedStrike < .32
+        ? Math.sin(Math.PI * elapsedStrike/.32) : 0;
+      const toolAngle = weapon === 'bat' ? robot.facing*swing*1.6 : 0;
+      const reach = weapon === 'prod' ? robot.facing*swing*15 : 0;
+      const vibration = isActive && battle.phase === 'drilling' ? Math.sin(time*.09)*2 : 0;
       held.setTexture(heldTexture);
       held.setScale(Math.min(41 / held.width, 26 / held.height))
-        .setOrigin(0.14, 0.65).setPosition(startX, startY).setRotation(rotation).setFlipY(facingLeft);
+        .setOrigin(0.14, 0.65).setPosition(startX+reach+vibration, startY).setRotation(rotation+toolAngle).setFlipY(facingLeft);
 
       if (isActive && this.playerCanAim && !targetsFromAbove(weapon)) {
         const ux = Math.cos(angle) * robot.facing, uy = -Math.sin(angle);
@@ -520,6 +562,12 @@ export class Field extends Phaser.Scene {
       drawShot(graphics, sprite, battle.projectile, this.trail, origin);
     }
 
+    const water = battle.waterY;
+    graphics.fillStyle(0x25698a,.92).fillRect(0,water+2,battle.arena.width,26);
+    for (let x=0;x<battle.arena.width;x+=12) {
+      const wave = water + Math.sin(x*.038+time*.003)*2;
+      graphics.fillStyle(0x86dce7,.95).fillRect(x,wave,12,4);
+    }
     for (const particle of this.sparks) {
       graphics.fillStyle(particle.color, Math.min(1, particle.life / particle.ttl * 1.8))
         .fillRect(Math.round(particle.x), Math.round(particle.y), particle.size, particle.size);

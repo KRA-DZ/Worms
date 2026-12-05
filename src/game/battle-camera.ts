@@ -31,19 +31,20 @@ export class BattleCamera {
 
   update(cam: Phaser.Cameras.Scene2D.Camera, battle: Battle, playing: boolean, dt: number): void {
     const { width, height } = battle.arena;
-    if (battle.turn !== this.turn || battle.projectile) {
+    const retreating = battle.retreat > 0 && (battle.moveDirection !== 0 || Math.abs(battle.active.vy) > 5);
+    if (battle.turn !== this.turn || (battle.projectile && !retreating)) {
       this.manual = this.impact = null;
       this.turn = battle.turn;
     }
     if (battle.phase === 'aim' && (battle.moveDirection || battle.active.vy)) this.manual = null;
     const overview = Math.max(cam.width / width, cam.height / height);
-    const focus = Math.max(overview * 1.32, Math.min(cam.width / 560, cam.height / 330));
+    const focus = Math.max(overview * 1.32, Math.min(cam.width / 930, cam.height / 525));
     const minZoom = Math.min(cam.width / width, cam.height / height);
     const zoom = playing ? Math.max(minZoom, focus * this.magnification *
       (battle.projectile ? .88 : this.impact ? .68 : 1)) : overview;
     const blend = 1 - Math.exp(-6 * dt);
     cam.setZoom(dt ? Phaser.Math.Linear(cam.zoom, zoom, blend) : overview);
-    const target = !playing ? { x: width / 2, y: height / 2 } : this.manual ?? battle.projectile ?? this.impact ??
+    const target = !playing ? { x: width / 2, y: height / 2 } : this.manual ?? (retreating ? null : battle.projectile ?? this.impact) ??
       { x: battle.active.x + battle.active.facing * 38, y: battle.active.y - 65 };
     const halfW = Math.min(width / 2, cam.width / cam.zoom / 2);
     const halfH = Math.min(height / 2, cam.height / cam.zoom / 2);

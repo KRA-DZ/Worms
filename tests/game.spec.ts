@@ -61,7 +61,7 @@ test('the fullscreen battle supports an air strike, team health and supply drops
   if (test.info().project.name === 'desktop') await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('./');
   await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();
-  await expect(page.getByRole('timer', { name: 'Время хода' })).toHaveText(/^2[0-8]$/);
+  await expect(page.getByRole('timer', { name: 'Время хода' })).toHaveText(/^4[0-5]$/);
   await expect(page.locator('#steel-hp')).toHaveText('400');
   await expect(page.locator('#supply-caption')).toHaveText('Аирдроп · ход 3');
   const viewport = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
@@ -112,7 +112,7 @@ test('AI responds and play can be paused and resumed', async ({ page }) => {
   await page.getByRole('button', { name: 'Продолжить' }).click();
   await fire(page);
   await expect(page.locator('#turn-label')).toHaveText('Ход ИИ');
-  await expect(page.locator('#turn-label')).toHaveText('Ход 3 · Медные', { timeout: 12_000 });
+  await expect(page.locator('#turn-label')).toHaveText('Ход 3 · Медные', { timeout: 18_000 });
 });
 
 test('case rewards and equipped cosmetics persist after reload', async ({ page }) => {
@@ -142,7 +142,7 @@ test('the expanded arsenal exposes new controls, icons and keyboard shortcuts', 
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('./');
   await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();
-  await expect(page.locator('#weapons button img')).toHaveCount(12);
+  await expect(page.locator('#weapons button img')).toHaveCount(15);
   await choose(page, 'Криосфера');
   await expect(page.locator('#slag-fuse')).toHaveValue('2');
   await choose(page, 'Скарабей');
@@ -178,4 +178,25 @@ test('dragging inspects the map without firing; right click opens inventory and 
   await page.mouse.up();
   await expect.poll(async () => (await saved(page)).ammo[0].frost).toBe(0);
   expect((await saved(page)).aim.power).toBeGreaterThan(40);
+});
+
+test('inventory freezes a custom clock and tactile tools expose their category and retreat', async ({page}) => {
+  await page.goto('./');
+  await page.locator('#turn-duration').selectOption('60');
+  await page.locator('#play-local').click();
+  await page.locator('#inventory-toggle').click();
+  const clock=page.locator('#turn-clock');
+  const stopped=await clock.textContent();
+  await expect(page.getByRole('heading',{name:'Ближний бой'})).toBeVisible();
+  const prod=page.getByRole('button',{name:'Тык',exact:true});
+  await prod.focus();
+  await expect(page.locator('#inventory-hint')).toContainText('без урона');
+  await page.waitForTimeout(1200);
+  await expect(clock).toHaveText(stopped!);
+  await prod.click();
+  await fire(page);
+  await expect(page.locator('#retreat-clock')).toContainText('Отступление');
+  await page.keyboard.press('Enter');
+  await expect.poll(async()=> (await saved(page)).fuel).toBeLessThan(170);
+  await expect(page.locator('#inventory-toggle')).toBeDisabled();
 });

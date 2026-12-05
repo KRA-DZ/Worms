@@ -1,15 +1,18 @@
 import type { Terrain } from './terrain';
 
-export function paintTerrain(context: CanvasRenderingContext2D, terrain: Terrain): void {
+type GridRect = { left:number; top:number; right:number; bottom:number };
+
+export function paintTerrain(context: CanvasRenderingContext2D, terrain: Terrain, bounds?: GridRect): void {
   const { columns, rows, arena } = terrain;
   const { palette, cellSize } = arena;
-  context.clearRect(0, 0, arena.width, arena.height);
+  const rect = bounds ?? {left:0,top:0,right:columns,bottom:rows};
+  context.clearRect(rect.left*cellSize,rect.top*cellSize,(rect.right-rect.left)*cellSize,(rect.bottom-rect.top)*cellSize);
   if (terrain.originalLandscape) {
-    paintLandscapeTerrain(context, terrain, terrain.originalLandscape);
+    paintLandscapeTerrain(context, terrain, terrain.originalLandscape,rect);
     return;
   }
-  for (let row = 0; row < rows; row++) {
-    for (let column = 0; column < columns; column++) {
+  for (let row = rect.top; row < rect.bottom; row++) {
+    for (let column = rect.left; column < rect.right; column++) {
       if (!terrain.cell(column, row)) continue;
       const x = column * cellSize;
       const y = row * cellSize;
@@ -32,11 +35,11 @@ export function paintTerrain(context: CanvasRenderingContext2D, terrain: Terrain
   }
 }
 
-function paintLandscapeTerrain(context: CanvasRenderingContext2D, terrain: Terrain, original: Uint8Array): void {
-  const { columns, rows, arena } = terrain;
+function paintLandscapeTerrain(context: CanvasRenderingContext2D, terrain: Terrain, original: Uint8Array, rect: GridRect): void {
+  const { columns, arena } = terrain;
   const { palette, cellSize } = arena;
-  for (let row = 0; row < rows; row++) {
-    for (let column = 0; column < columns; column++) {
+  for (let row = rect.top; row < rect.bottom; row++) {
+    for (let column = rect.left; column < rect.right; column++) {
       const material = terrain.cell(column, row);
       if (!material) continue;
       const grain = Math.abs((column * 83492791 ^ row * 19349663) % 17);

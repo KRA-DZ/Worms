@@ -45,6 +45,7 @@
             <div class="match-setup">
               <label><span id="arena-label">Арена</span><select id="arena-select" aria-labelledby="arena-label"></select></label>
               <label><span id="difficulty-label">Сложность ИИ</span><select id="difficulty-select" aria-labelledby="difficulty-label"></select></label>
+              <label>Время хода<select id="turn-duration"><option value="30">30 с</option><option value="45" selected>45 с</option><option value="60">60 с</option></select></label>
               <label>Бойцов в команде<select id="squad-select"><option value="4" selected>4 робота</option><option value="3">3 робота</option><option value="2">2 робота</option></select></label>
             </div>
             <div id="team-styles" class="team-styles" aria-label="Стили команд"></div>
@@ -60,6 +61,7 @@
       </div>
 
       <section id="battle-controls" hidden aria-label="Управление боем">
+        <output id="retreat-clock" hidden></output>
         <div class="field-pad">
           <button id="pad-toggle" type="button" aria-label="Пульт движения" aria-expanded="false">✥</button>
           <div id="pad" hidden>
@@ -73,6 +75,7 @@
         </div>
         <div class="loadout">
           <div id="inventory" inert aria-label="Арсенал">
+            <header class="inventory-header"><strong id="inventory-name"></strong><b id="inventory-count"></b><span id="inventory-hint"></span></header>
             <div id="weapons" class="weapons"></div>
           </div>
           <label id="fuse-control" hidden title="Таймер взрывателя">◷

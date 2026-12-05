@@ -20,6 +20,7 @@ export const SPRITES = {
 } as const;
 
 const weaponArtwork: Partial<Record<WeaponId, string>> = {
+  prod: 'magnet', bat: 'hammer', drill: 'bolt',
   prism: 'chameleon',
   frost: 'snow_globe',
   bolt: 'squid',
@@ -29,6 +30,7 @@ const weaponArtwork: Partial<Record<WeaponId, string>> = {
 };
 
 export const weaponSprite = (weapon: WeaponId): string => 'weapon_' + (weaponArtwork[weapon] ?? weapon);
+const ranged = WEAPON_IDS.filter(id => id !== 'prod' && id !== 'bat' && id !== 'drill');
 export const projectileSprite = (weapon: WeaponId): string => 'projectile_' + (weaponArtwork[weapon] ?? weapon);
 export const blastSprite = (weapon: WeaponId): string => 'blast_' + weapon;
 export const arenaBackdrop = (arena: Arena): string => 'background_' + (arena.landscape ?? arena.background);
@@ -37,7 +39,7 @@ const spriteKeys = [
   ...Object.values(SPRITES),
   'background_islands', 'background_citadel',
   ...WEAPON_IDS.map(weaponSprite),
-  ...WEAPON_IDS.map(projectileSprite),
+  ...ranged.map(projectileSprite),
 ];
 
 export const IMAGE_FILES: Record<string, string> = Object.fromEntries([
@@ -47,7 +49,7 @@ export const IMAGE_FILES: Record<string, string> = Object.fromEntries([
   ['background_shipyard', 'shipyard.webp'],
 ]);
 
-export const BLAST_FRAMES = WEAPON_IDS.map(weapon => {
+export const BLAST_FRAMES = ranged.map(weapon => {
   const key = blastSprite(weapon);
   return { key, file: spriteFile(key), frameWidth: 64, frameHeight: 64 };
 });

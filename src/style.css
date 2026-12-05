@@ -542,3 +542,13 @@ body { overflow: hidden; }
 #fuse-control { padding:5px; }
 #fuse-control select { background:#211c26;color:white;border:0; }
 @media (prefers-reduced-motion: reduce) { #wind i { animation:none; } }
+#inventory { width:min(340px,calc(100vw - 28px)); max-height:calc(100dvh - 90px); overflow:auto; }
+#inventory .weapons { display:grid; grid-template-columns:1fr; gap:5px; }
+.weapon-category { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:3px; }
+.weapon-category h3 { grid-column:1/-1; margin:0; color:#d5c3a9; font:600 11px system-ui; }
+.weapon-category .weapon { height:39px; }
+.weapon-category .weapon img { height:31px; }
+.inventory-header { display:grid;grid-template-columns:1fr auto; gap:4px;padding:4px 3px 8px; border-bottom:1px solid #fff3; margin-bottom:6px; }
+.inventory-header strong { font:1.15rem Russo,sans-serif; }
+.inventory-header b { color:var(--amber); } .inventory-header span { grid-column:1/-1; font-size:.8rem; }
+#retreat-clock { position:fixed; z-index:2; left:50%; top:59px; transform:translateX(-50%); background:#241c24de; border-radius:6px;padding:5px 10px;color:#ffdd8a;font: .9rem Russo,sans-serif;pointer-events:none; }

@@ -4,14 +4,15 @@ import { STEP, ROBOT_HEIGHT, advanceShot, damageAt, launch, type Aim, type Point
 import { Terrain, type Crater } from './terrain';
 import { MINE_TRIGGER, REPAIR_HP, SUPPLY_INTERVAL, blastPoints, type Mine, type Supply } from './arena-items';
 
-export const TURN_SECONDS = 28;
+export const TURN_SECONDS = 45;
+export const RETREAT_SECONDS = 4;
 export const MOVE_BUDGET = 170;
 export const MAX_TURNS = 26;
 export const BOOST_COST = 56;
 const BODY_HALF_WIDTH = 9;
 
 export type Mode = 'ai' | 'local';
-export type Phase = 'aim' | 'projectile' | 'settling' | 'finished';
+export type Phase = 'aim' | 'drilling' | 'projectile' | 'settling' | 'finished';
 
 export interface Robot extends Point {
   id: number;
@@ -23,12 +24,12 @@ export interface Robot extends Point {
 }
 
 export type Effect =
-  | { type: 'shot' | 'bounce' }
+  | { type: 'shot' | 'bounce' | 'land' | 'tick' }
   | { type: 'jump'; backflip?: boolean }
   | { type: 'blast'; x: number; y: number; weapon: WeaponId; origin?: Point }
   | { type: 'damage'; x: number; y: number; value: number }
   | { type: 'supply'; x: number; y: number; text: string }
-  | { type: 'fall'; team: Team };
+  | { type: 'fall'; team: Team; x: number; y: number };
 
 type Ammo = Record<WeaponId, number>;
 type LimitedAmmo = Pick<Ammo, 'slag' | 'hammer'> & Partial<Omit<Ammo, 'bolt' | 'slag' | 'hammer'>>;
@@ -36,6 +37,12 @@ type LimitedAmmo = Pick<Ammo, 'slag' | 'hammer'> & Partial<Omit<Ammo, 'bolt' | '
 export interface BattleCheckpoint {
   version: 1;
   teamStyles?: TeamStyles;
+  turnSeconds?: number;
+  layoutSeed?: number;
+  retreat?: number;
+  blastPause?: number;
+  drillSteps?: number;
+  drillTime?: number;
   mode: Mode;
   arenaId: string;
   difficulty: Difficulty;
@@ -80,7 +87,12 @@ export class Battle {
   turn = 1;
   wind = 0;
   phase: Phase = 'aim';
-  remaining = TURN_SECONDS;
+  remaining: number;
+  retreat = 0;
+  drillTime = 0;
+  drillSteps = 0;
+  inventoryOpen = false;
+  private blastPause = 0;
   fuel = MOVE_BUDGET;
   aim: Aim = { angle: 34, power: 64, direction: 1 };
   weapon: WeaponId = 'bolt';
@@ -98,7 +110,9 @@ export class Battle {
     private readonly random = Math.random,
     readonly difficulty: Difficulty = 'normal',
     readonly teamStyles: TeamStyles = DEFAULT_STYLES,
+    readonly turnSeconds = TURN_SECONDS,
   ) {
+    this.remaining = turnSeconds;
     this.terrain = new Terrain(arena);
     this.robots = arena.spawn.flatMap((starts, index) => {
       const team = index as Team;
@@ -107,14 +121,25 @@ export class Battle {
         id: team * arena.spawn[0].length + slot,
         team,
         x,
-        y: this.terrain.surface(x),
+        y: this.terrain.surface(x, arena.spawnDepth?.[x]),
         vx: 0,
         vy: 0,
         hp: 100,
         facing,
       }));
     });
+    if (arena.layoutSeed !== undefined) {
+      for (const robot of this.robots) robot.facing = this.enemyDirection(robot);
+      this.aim.direction = this.active.facing;
+    }
     this.rollWind();
+  }
+
+  private enemyDirection(actor: Robot): Direction {
+    const foes = this.robots.filter(r=>r.team !== actor.team && r.hp > 0);
+    const distance = (r: Robot) => Math.hypot(r.x-actor.x,r.y-actor.y);
+    const nearest = foes.sort((a,b)=>distance(a)-distance(b))[0];
+    return nearest && nearest.x < actor.x ? -1 : 1;
   }
 
   get active(): Robot {
@@ -125,6 +150,8 @@ export class Battle {
     if (this.phase === 'finished') return null;
     return {
       version: 1,
+      turnSeconds: this.turnSeconds, layoutSeed: this.arena.layoutSeed, retreat: this.retreat, blastPause: this.blastPause,
+      drillSteps: this.drillSteps, drillTime: this.drillTime,
       teamStyles: this.teamStyles,
       mode: this.mode,
       arenaId: this.arena.id,
@@ -152,7 +179,11 @@ export class Battle {
   }
 
   static resume(checkpoint: BattleCheckpoint, arena: Arena, random = Math.random): Battle {
-    const battle = new Battle(checkpoint.mode, arena, random, checkpoint.difficulty, restoreStyles(checkpoint.teamStyles));
+    const battle = new Battle(checkpoint.mode, arena, random, checkpoint.difficulty, restoreStyles(checkpoint.teamStyles), checkpoint.turnSeconds);
+    battle.retreat = checkpoint.retreat ?? 0;
+    battle.blastPause = checkpoint.blastPause ?? 0;
+    battle.drillTime = checkpoint.drillTime ?? 0;
+    battle.drillSteps = checkpoint.drillSteps ?? 0;
     for (const [x, y, radius] of checkpoint.craters) battle.terrain.carve(x, y, radius);
     checkpoint.robots.forEach(({ id, team, hp, x, y, vx, vy, facing }, index) => {
       battle.robots[index] = { id, team, hp, x, y, vx, vy, facing };
@@ -186,7 +217,7 @@ export class Battle {
   setAim(change: Partial<Aim>): void {
     if (this.phase !== 'aim') return;
     if (change.fuse !== undefined) this.aim.fuse = Math.min(5, Math.max(1, Math.round(change.fuse)));
-    if (change.angle !== undefined) this.aim.angle = Math.max(this.weapon === 'prism' ? 0 : 5, Math.min(87, change.angle));
+    if (change.angle !== undefined) this.aim.angle = Math.max(this.weapon === 'drill' ? -80 : this.weapon === 'prism' ? 0 : 5, Math.min(87, change.angle));
     if (change.power !== undefined) this.aim.power = Math.max(10, Math.min(100, change.power));
     if (change.direction !== undefined) {
       this.aim.direction = change.direction;
@@ -200,8 +231,20 @@ export class Battle {
     this.setAim({ angle: this.aim.angle });
   }
 
+  get canMove(): boolean {
+    return this.active.hp > 0 && !this.inventoryOpen && (this.phase === 'aim' || this.retreat > 0);
+  }
+
+  get waterY(): number { return this.arena.height - 24; }
+
+  private startRetreat(): void {
+    this.retreat = RETREAT_SECONDS;
+    this.fuel = Math.max(this.fuel, 130);
+    this.effects.push({ type: 'tick' });
+  }
+
   jump(backflip = false): void {
-    if (this.phase !== 'aim' || this.fuel < 22 || !this.grounded(this.active)) return;
+    if (!this.canMove || this.fuel < 22 || !this.grounded(this.active)) return;
     this.fuel -= 22;
     this.active.vx = this.active.facing * (backflip ? -115 : 95);
     this.active.vy = backflip ? -255 : -218;
@@ -209,7 +252,7 @@ export class Battle {
   }
 
   boost(): void {
-    if (this.phase !== 'aim' || this.fuel < BOOST_COST || !this.grounded(this.active)) return;
+    if (!this.canMove || this.fuel < BOOST_COST || !this.grounded(this.active)) return;
     this.fuel -= BOOST_COST;
     this.active.vx = this.aim.direction * 190;
     this.active.vy = -320;
@@ -221,8 +264,22 @@ export class Battle {
   }
 
   fire(): boolean {
-    if (this.phase !== 'aim' || this.ammo[this.activeTeam][this.weapon] <= 0 || this.active.hp <= 0) return false;
+    if (this.inventoryOpen || this.phase !== 'aim' || this.ammo[this.activeTeam][this.weapon] <= 0 || this.active.hp <= 0) return false;
     this.ammo[this.activeTeam][this.weapon]--;
+    if (this.weapon === 'drill') {
+      this.phase = 'drilling';
+      this.drillTime = this.drillSteps = 0;
+      this.moveDirection = 0;
+      this.effects.push({ type: 'shot' });
+      return true;
+    }
+    this.startRetreat();
+    if (this.weapon === 'bat' || this.weapon === 'prod') {
+      this.strike(this.weapon);
+      this.settle('После удара');
+      this.effects.push({ type: 'shot' });
+      return true;
+    }
     this.projectile = launch(this.active, this.aim, this.weapon, this.arena.width);
     this.moveDirection = 0;
     this.phase = 'projectile';
@@ -231,24 +288,71 @@ export class Battle {
     return true;
   }
 
+  private strike(weapon: 'prod' | 'bat'): void {
+    const actor = this.active, dir = this.aim.direction;
+    const target = this.robots.filter(other => other !== actor && other.hp > 0 &&
+      (other.x-actor.x)*dir >= 0 && Math.abs(other.x-actor.x) <= WEAPONS[weapon].radius &&
+      Math.abs(other.y-actor.y) < 34).sort((a,b) => Math.abs(a.x-actor.x)-Math.abs(b.x-actor.x))[0];
+    if (!target) return;
+    const length = Math.max(1, Math.ceil(Math.hypot(target.x-actor.x,target.y-actor.y)/3));
+    for (let i=1;i<length;i++) {
+      if (this.terrain.solid(actor.x+(target.x-actor.x)*i/length,actor.y-20+(target.y-actor.y)*i/length)) return;
+    }
+    const angle = this.aim.angle * Math.PI / 180;
+    target.vx = dir * (weapon === 'prod' ? 175 : 520*Math.cos(angle));
+    target.vy = weapon === 'prod' ? -56 : -100-390*Math.sin(angle);
+    if (weapon === 'bat') {
+      const damage = Math.min(target.hp,WEAPONS.bat.damage);
+      target.hp -= damage;
+      this.effects.push({type:'damage',x:target.x,y:target.y-24,value:damage});
+    }
+  }
+
+  private drill(): void {
+    this.drillTime += STEP;
+    // Discrete overlapping cuts keep the collision mask and saved tunnel identical.
+    if (this.drillSteps < 25 && this.drillTime >= this.drillSteps / 10) {
+      const actor = this.active, a = this.aim.angle*Math.PI/180;
+      const dx = this.aim.direction*Math.cos(a), dy = -Math.sin(a);
+      const x = Math.max(15,Math.min(this.arena.width-15,actor.x+dx*9));
+      const y = Math.max(32,actor.y+dy*9);
+      this.terrain.carve(x+dx*10,y-21+dy*9,34);
+      Object.assign(actor,{x,y,vx:0,vy:0});
+      this.drillSteps++;
+    }
+    if (this.active.y >= this.waterY) this.drown(this.active);
+    else if (this.drillTime >= 2.5) {
+      this.settle('Проход готов');
+      this.startRetreat();
+    }
+  }
+
   step(): void {
     if (this.phase === 'finished') return;
 
-    if (this.phase === 'aim' && this.moveDirection !== 0 && this.fuel > 0) {
+    this.blastPause = Math.max(0,this.blastPause-STEP);
+    if (this.retreat > 0) {
+      const second = Math.ceil(this.retreat);
+      this.retreat = Math.max(0,this.retreat-STEP);
+      if (this.retreat > 0 && Math.ceil(this.retreat) < second) this.effects.push({type:'tick'});
+    }
+    if (this.canMove && this.moveDirection !== 0 && this.fuel > 0) {
       const distance = Math.min(116 * STEP, this.fuel);
-      this.setAim({ direction: this.moveDirection });
+      this.active.facing = this.moveDirection;
+      if (this.phase === 'aim') this.setAim({ direction: this.moveDirection });
       if (this.moveX(this.active, distance * this.moveDirection)) this.fuel -= distance;
     }
-    for (const robot of this.robots) if (robot.hp > 0) this.stepRobot(robot);
+    for (const robot of this.robots) if (robot.hp > 0 && !(this.phase === 'drilling' && robot === this.active)) this.stepRobot(robot);
     this.stepMines();
     this.stepSupplies();
 
-    if (this.phase === 'aim') {
+    if (this.phase === 'drilling') this.drill();
+    else if (this.phase === 'aim') {
       if (this.active.hp <= 0) {
         this.settle('Робот выбыл');
       } else if (this.totalHp(this.activeTeam === 0 ? 1 : 0) === 0) {
         this.settle('Команда выбыла');
-      } else {
+      } else if (!this.inventoryOpen && this.blastPause === 0) {
         this.remaining = Math.max(0, this.remaining - STEP);
         if (this.remaining === 0) this.settle('Время вышло');
       }
@@ -271,7 +375,7 @@ export class Battle {
       } else if (result === 'miss') {
         this.settle('Мимо');
       }
-    } else if (this.phase === 'settling') {
+    } else if (this.phase === 'settling' && this.retreat === 0) {
       this.settlingTime += STEP;
       const atRest = this.robots.every(robot => robot.hp <= 0 || (this.grounded(robot) && Math.abs(robot.vx) < 5));
       this.settledFor = atRest ? this.settledFor + STEP : 0;
@@ -281,7 +385,7 @@ export class Battle {
 
   private settle(status: string): void {
     this.projectile = null;
-    this.moveDirection = 0;
+    if (!this.retreat) this.moveDirection = 0;
     this.phase = 'settling';
     this.status = status;
     this.settledFor = 0;
@@ -289,6 +393,7 @@ export class Battle {
   }
 
   private explode(point: Point, weapon: WeaponId, origin?: Point): void {
+    this.blastPause = .62;
     const pulling = weapon === 'magnet';
     this.terrain.carve(point.x, point.y, WEAPONS[weapon].radius * (pulling ? 0.3 : 0.7));
     this.effects.push({ type: 'blast', x: point.x, y: point.y, weapon, origin });
@@ -297,6 +402,7 @@ export class Battle {
       const damage = Math.min(robot.hp, damageAt(point, robot, weapon));
       if (damage === 0) continue;
       robot.hp -= damage;
+      if (robot === this.active) this.interruptMovement();
       if (weapon === 'frost') {
         robot.vx = 0;
         robot.vy = 0;
@@ -380,11 +486,12 @@ export class Battle {
     this.lastRobot[this.activeTeam] = position;
     this.activeId = next.id;
     this.weapon = 'bolt';
-    this.aim = { angle: 34, power: 64, direction: next.team === 0 ? 1 : -1 };
+    this.aim = { angle: 34, power: 64, direction: this.enemyDirection(next) };
     next.facing = this.aim.direction;
-    this.remaining = TURN_SECONDS;
+    this.remaining = this.turnSeconds;
     this.fuel = MOVE_BUDGET;
     this.phase = 'aim';
+    this.moveDirection = 0;
     this.status = '';
     this.rollWind();
     if (this.turn % SUPPLY_INTERVAL === 0) this.dropSupply();
@@ -426,8 +533,9 @@ export class Battle {
       if (!this.moveX(robot, robot.vx * STEP)) robot.vx = 0;
       robot.vx *= this.grounded(robot) ? 0.87 : 0.99;
     }
+    if (robot.y >= this.waterY) { this.drown(robot); return; }
     if (this.grounded(robot) && robot.vy >= 0) {
-      robot.vy = 0;
+      this.land(robot);
       return;
     }
 
@@ -437,14 +545,34 @@ export class Battle {
     for (let index = 0; index < slices; index++) {
       const y = robot.y + travel / slices;
       if (this.collision(robot.x, y)) {
-        robot.vy = 0;
+        this.land(robot);
         break;
       }
       robot.y = y;
     }
-    if (robot.y > this.arena.height + 28) {
-      robot.hp = 0;
-      this.effects.push({ type: 'fall', team: robot.team });
-    }
+    if (robot.y >= this.waterY) this.drown(robot);
+  }
+
+  private interruptMovement(): void {
+    this.retreat = 0;
+    this.moveDirection = 0;
+    if (this.phase === 'aim' || this.phase === 'drilling') this.settle('Ход прерван');
+  }
+
+  private land(robot: Robot): void {
+    const impact = robot.vy;
+    robot.vy = 0;
+    if (impact < 335) return;
+    const damage = Math.min(robot.hp, 5 + Math.floor((impact-335)*.31));
+    robot.hp -= damage;
+    robot.vy = -impact*.14;
+    this.effects.push({type:'land'},{type:'damage',x:robot.x,y:robot.y-28,value:damage});
+    if (robot === this.active) this.interruptMovement();
+  }
+
+  private drown(robot: Robot): void {
+    robot.hp = 0;
+    this.effects.push({type:'fall',team:robot.team,x:robot.x,y:this.waterY});
+    if (robot === this.active) this.interruptMovement();
   }
 }
