@@ -104,7 +104,57 @@ def weapon(name):
     }
     for line in patterns[name]:
         draw.line(line, fill=glint, width=2)
-    save(image, f"weapon_{name}")
+    # Finish each silhouette at export resolution with hardware and material details.
+    image = image.resize((64, 32), Image.Resampling.NEAREST)
+    draw = ImageDraw.Draw(image)
+    if name == "bolt":
+        draw.rectangle((32, 9, 48, 14), fill=STEEL, outline=INK)
+        for x in (34, 39, 44):
+            draw.line((x, 10, x - 1, 13), fill=glint)
+        draw.rectangle((51, 11, 59, 18), outline=INK, width=2)
+    elif name == "slag":
+        for x in (19, 28, 37):
+            draw.line((x, 10, x - 4, 22), fill=shade, width=2)
+        draw.ellipse((45, 0, 55, 9), outline=glint, width=2)
+    elif name == "hammer":
+        draw.rectangle((41, 5, 54, 23), outline=shade, width=2)
+        draw.polygon([(49, 7), (44, 15), (48, 15), (46, 22), (54, 12), (50, 12)], fill=glint)
+    elif name == "magnet":
+        for x in (42, 47, 52):
+            draw.line((x, 5, x + 2, 10), fill=shade, width=2)
+            draw.line((x, 21, x + 2, 26), fill=shade, width=2)
+    elif name == "mine":
+        for x in (11, 23, 35, 47):
+            draw.polygon([(x, 20), (x + 5, 16), (x + 8, 16), (x + 3, 21)], fill=INK)
+        draw.rectangle((29, 5, 33, 9), fill=glint)
+    elif name == "toaster":
+        draw.rounded_rectangle((12, 14, 43, 24), 2, fill=shade, outline=INK)
+        for x in (17, 24, 31):
+            draw.line((x, 21, x + 4, 17), fill=glint, width=2)
+        draw.ellipse((47, 15, 54, 22), fill=STEEL, outline=INK)
+    elif name == "air":
+        draw.polygon([(21, 12), (34, 2), (43, 2), (33, 14)], fill=shade, outline=INK)
+        draw.polygon([(35, 12), (43, 8), (49, 10), (44, 14)], fill="#78bece", outline=INK)
+    elif name == "cluster":
+        for x, y in ((22, 12), (34, 9), (34, 19), (45, 14)):
+            draw.ellipse((x - 4, y - 4, x + 4, y + 4), fill=shade, outline=INK)
+            draw.rectangle((x - 1, y - 2, x + 1, y), fill=glint)
+    elif name == "frost":
+        for tip in ((23, 9), (40, 4), (54, 14), (41, 25), (25, 22)):
+            draw.line((35, 15, *tip), fill=glint, width=2)
+    elif name == "scarab":
+        draw.line((20, 17, 40, 10), fill=INK, width=2)
+        for x in (17, 27, 38):
+            draw.line((x, 21, x - 4, 26, x - 7, 26), fill=glint, width=2)
+    elif name == "prism":
+        for x in (14, 21, 28):
+            draw.line((x, 11, x + 2, 18), fill=shade, width=3)
+        draw.polygon([(39, 13), (47, 6), (57, 16), (47, 20)], fill=bright, outline=INK)
+        draw.line((42, 13, 47, 9, 51, 13), fill=glint, width=2)
+    else:
+        draw.rectangle((20, 5, 44, 24), fill=shade, outline=INK)
+        draw.line((24, 18, 30, 10, 38, 17, 31, 17, 31, 21), fill=glint, width=2)
+    save(image, f"weapon_{name}", scale=1)
 
 
 def projectile(name):

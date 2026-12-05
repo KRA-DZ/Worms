@@ -58,12 +58,12 @@
         <div id="supply-caption" class="supply-caption" hidden></div>
       </div>
 
-      <section id="battle-controls" class="controls" aria-label="Управление боем" hidden>
-        <div class="gear">
-          <div class="control-caption gear-caption"><span>Оружие</span><span id="weapon-damage" class="weapon-damage"></span></div>
+        <aside class="gear" aria-label="Арсенал">
+          <div class="control-caption gear-caption"><span>Арсенал</span><span id="weapon-damage" class="weapon-damage"></span></div>
           <div id="weapons" class="weapons"></div>
-          <div id="weapon-detail" class="weapon-detail"></div>
-        </div>
+          <div class="weapon-inspector"><img id="weapon-preview" alt="" /><div id="weapon-detail" class="weapon-detail"></div></div>
+        </aside>
+      <section id="battle-controls" class="controls" aria-label="Управление боем" hidden>
         <div class="settings">
           <label class="dial"><span>Угол <output id="angle-value">34°</output></span><input id="angle" aria-label="Угол выстрела" type="range" min="5" max="87" value="34" /></label>
           <label class="dial"><span><span id="power-title">Сила</span><output id="power-value">64%</output></span><input id="power" aria-label="Сила выстрела" type="range" min="10" max="100" value="64" /></label>

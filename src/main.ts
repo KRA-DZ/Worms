@@ -69,8 +69,8 @@ const weaponButtons = Object.fromEntries(WEAPON_IDS.map((id, index) => {
   button.type = 'button';
   button.title = `${WEAPONS[id].name} · ${WEAPONS[id].hint}`;
   button.style.setProperty('--weapon-color', `#${WEAPONS[id].color.toString(16).padStart(6, '0')}`);
-  button.innerHTML = `<span class="weapon-name"><strong>${WEAPONS[id].name}</strong></span>
-    <span class="weapon-meta"><img class="weapon-icon" src="${assetUrl(IMAGE_FILES[weaponSprite(id)])}" alt="" /><span class="ammo"></span><kbd>${weaponKeys[index]}</kbd></span>`;
+  button.innerHTML = `<kbd>${weaponKeys[index]}</kbd><img class="weapon-icon" src="${assetUrl(IMAGE_FILES[weaponSprite(id)])}" alt="" />
+    <strong>${WEAPONS[id].name}</strong><span class="ammo"></span>`;
   button.addEventListener('click', () => selectWeapon(id));
   byId('weapons').append(button);
   return [id, button];
@@ -328,6 +328,11 @@ function updateBattle(battle: Battle): void {
   byId('power-value').textContent = air ? `${Math.round((battle.aim.power - 10) / 0.9)}%` : `${power.value}%`;
   byId('fuel').textContent = `${Math.ceil(battle.fuel / MOVE_BUDGET * 100)}%`;
   byId('weapon-damage').textContent = `Урон до ${spec.damage}${['toaster', 'cluster', 'stamp'].includes(battle.weapon) ? ' за взрыв' : ''}`;
+  const preview = byId<HTMLImageElement>('weapon-preview');
+  if (preview.dataset.weapon !== battle.weapon) {
+    preview.src = weaponButtons[battle.weapon].querySelector('img')!.src;
+    preview.dataset.weapon = battle.weapon;
+  }
   byId('weapon-detail').textContent = `${spec.name} · ${spec.hint}`;
   angle.disabled = power.disabled = fire.disabled = !enabled;
   angle.disabled ||= air || crawler;
@@ -338,6 +343,7 @@ function updateBattle(battle: Battle): void {
     const button = weaponButtons[id];
     const count = battle.ammo[battle.activeTeam][id];
     button.disabled = !enabled || count <= 0;
+    button.classList.toggle('empty', count <= 0);
     button.setAttribute('aria-pressed', String(battle.weapon === id));
     button.querySelector('.ammo')!.textContent = Number.isFinite(count) ? `${count} зар.` : '∞';
   }
