@@ -49,10 +49,11 @@ export function launch(robot: Target, aim: Aim, weapon: WeaponId, width: number)
 
 export function advanceShot(shot: Shot, terrain: Terrain, robots: readonly Target[], wind: number): ShotResult {
   const weapon = WEAPONS[shot.weapon];
+  const timedGrenade = shot.weapon === 'slag' || shot.weapon === 'cluster';
   const fuse = shot.fuse ?? weapon.fuse;
   shot.age += STEP;
   if (shot.weapon === 'scarab') return advanceScarab(shot, terrain, robots);
-  if (shot.weapon === 'frost' && shot.age >= fuse) return 'impact';
+  if ((timedGrenade || shot.weapon === 'frost') && shot.age + 1e-9 >= fuse) return 'impact';
   shot.vx += wind * weapon.wind * STEP;
   shot.vy += GRAVITY * weapon.gravity * STEP;
   const startX = shot.x;
@@ -65,12 +66,23 @@ export function advanceShot(shot: Shot, terrain: Terrain, robots: readonly Targe
     shot.y = startY + shot.vy * time;
     if (shot.x < -72 || shot.x > terrain.arena.width + 72 || shot.y > terrain.arena.height + 28) return 'miss';
 
-    for (const robot of robots) {
+    for (const robot of timedGrenade ? [] : robots) {
       if (robot.hp <= 0 || (robot.id === shot.shooter && shot.age < 0.25)) continue;
       if (Math.abs(shot.x - robot.x) < 15 && shot.y > robot.y - ROBOT_HEIGHT && shot.y < robot.y) return 'impact';
     }
 
     if (terrain.solid(shot.x, shot.y)) {
+      if (timedGrenade) {
+        const previousX = shot.x - shot.vx * STEP / slices;
+        const previousY = shot.y - shot.vy * STEP / slices;
+        const wall = terrain.solid(shot.x, previousY);
+        shot.x = previousX;
+        shot.y = previousY;
+        shot.vx *= wall ? -.58 : .76;
+        shot.vy *= wall ? .76 : -.58;
+        const audible = Math.hypot(shot.vx,shot.vy) > 24;
+        return audible ? 'bounce' : 'flying';
+      }
       if (shot.weapon === 'frost') {
         shot.x -= shot.vx * STEP / slices;
         shot.y -= shot.vy * STEP / slices;

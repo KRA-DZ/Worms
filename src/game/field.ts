@@ -462,20 +462,27 @@ export class Field extends Phaser.Scene {
       const pose = this.poses[index].update(robot, battle.terrain, walking, dt);
       const x = robot.x, y = pose.y;
       const texture = robot.team === 0 && this.robotSkin ? this.recolorTexture(id, this.robotSkin.tint) : id;
-      sprite.setTexture(texture).setPosition(x, y).setScale(pose.sx, pose.sy).setRotation(pose.rotation)
+      const bodyRotation = pose.rotation + robot.spin;
+      if (robot.tumbling && Math.abs(robot.vx)>26 && battle.terrain.solid(x,y+3)) {
+        for (let i=0;i<5;i++) {
+          const age = (time*.007+i*.21)%1;
+          graphics.fillStyle(0xc3a584,.52*(1-age)).fillCircle(x-Math.sign(robot.vx)*(7+age*38),y-3-age*10,2+age*4);
+        }
+      }
+      sprite.setTexture(texture).setPosition(x, y).setScale(pose.sx, pose.sy).setRotation(bodyRotation)
         .setAlpha(pose.flash ? 0.5 : 1);
       const color = teamColors[robot.team];
       const angle = isActive ? battle.aim.angle * Math.PI / 180 : 0.12;
       const [handX, handY] = CHARACTERS[id].hand;
       const dx = (handX - 64) * pose.sx, dy = (handY - 126) * pose.sy;
-      const startX = x + dx * Math.cos(pose.rotation) - dy * Math.sin(pose.rotation);
-      const startY = y + dx * Math.sin(pose.rotation) + dy * Math.cos(pose.rotation);
+      const startX = x + dx * Math.cos(bodyRotation) - dy * Math.sin(bodyRotation);
+      const startY = y + dx * Math.sin(bodyRotation) + dy * Math.cos(bodyRotation);
       const weapon = isActive ? battle.weapon : 'bolt';
       const base = weaponSprite(weapon);
       const skinTint = robot.team === 0 ? this.weaponSkin?.tint : teamColors[1];
       const heldTexture = weapon === 'bolt' && skinTint !== undefined ? this.recolorTexture(base, skinTint) : base;
       const facingLeft = pose.sx < 0;
-      const rotation = pose.rotation + (facingLeft ? Math.PI + angle : -angle);
+      const rotation = bodyRotation + (facingLeft ? Math.PI + angle : -angle);
       const elapsedStrike = 4 - battle.retreat;
       const swing = isActive && battle.retreat > 0 && elapsedStrike < .32
         ? Math.sin(Math.PI * elapsedStrike/.32) : 0;
@@ -559,15 +566,33 @@ export class Field extends Phaser.Scene {
       }
     }
 
+    for (const pool of [...(battle.arena.hazards ?? []), ...battle.hazards.puddles]) {
+      const color = pool.kind === 'acid' ? 0x97e433 : 0xff6a24;
+      graphics.fillStyle(color,.15).fillRoundedRect(pool.x-5,pool.y-5,pool.width+10,pool.depth+10,9);
+      graphics.fillStyle(color,.78).fillRoundedRect(pool.x,pool.y,pool.width,pool.depth,8);
+      for (let x=pool.x+5; x<pool.x+pool.width-3; x+=9) {
+        const wave = Math.sin(time*.008+x*.11);
+        const age = (time*.001+x*.021)%1;
+        graphics.fillStyle(pool.kind === 'acid' ? 0xe9ffab : 0xffe477,.75)
+          .fillRect(x,pool.y+wave*2,8,2).fillCircle(x,pool.y+14-age*26,1+age*2);
+      }
+    }
+    for (const droplet of battle.hazards.droplets) {
+      const color = droplet.kind === 'acid' ? 0xb9f048 : droplet.kind === 'lava' ? 0xff8e32 : 0xf96ca8;
+      graphics.lineStyle(4,color,.45).lineBetween(droplet.x,droplet.y,droplet.x-droplet.vx*.043,droplet.y-droplet.vy*.043);
+      graphics.fillStyle(color,1).fillCircle(droplet.x,droplet.y,4);
+    }
     if (battle.projectile) {
       const { x, y } = battle.projectile;
+      const weapon = battle.projectile.weapon;
+      const rocket = weapon === 'bolt' || weapon === 'hammer';
       if (!this.paused) {
         this.trail.push({ x, y });
-        if (this.trail.length > 10 && battle.projectile.weapon !== 'prism') this.trail.shift();
+        if (this.trail.length > (rocket ? 28 : 10) && battle.projectile.weapon !== 'prism') this.trail.shift();
       }
       this.trail.forEach((point,i) => {
         const age = 1 - i / this.trail.length;
-        graphics.fillStyle(0x665862,.20*(1-age)).fillCircle(point.x,point.y-age*8,3+age*5);
+        graphics.fillStyle(rocket ? 0x8c7f87 : WEAPONS[weapon].color,(rocket ? .43 : .26)*(1-age)).fillCircle(point.x,point.y-age*8,rocket ? 5+age*14 : 2+age*4);
         if (i%3===0) graphics.fillStyle(0xffca79,.8*(1-age)).fillRect(point.x-2,point.y+3,2,2);
       });
       const origin = this.trail[0] ?? battle.projectile;
@@ -587,7 +612,9 @@ export class Field extends Phaser.Scene {
     }
     for (const blast of this.blasts) {
       const wave = blast.age / BLAST_DURATION;
-      graphics.lineStyle(3*(1-wave)+1,0xffdb94,1-wave).strokeCircle(blast.x,blast.y,WEAPONS[blast.weapon].radius*wave);
+      graphics.lineStyle(3*(1-wave)+1,WEAPONS[blast.weapon].color,1-wave).strokeCircle(blast.x,blast.y,WEAPONS[blast.weapon].radius*wave);
+      if (wave > .26) graphics.lineStyle(2,WEAPONS[blast.weapon].color,(1-wave)*.66)
+        .strokeCircle(blast.x,blast.y,WEAPONS[blast.weapon].radius*(wave-.26)*.82);
       if (wave < .2) graphics.fillStyle(0xffefc6,.7-wave*3).fillCircle(blast.x,blast.y,18+wave*50);
       drawBlast(graphics, blast);
       const progress = blast.age / BLAST_DURATION;

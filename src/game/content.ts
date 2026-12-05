@@ -16,12 +16,12 @@ export const WEAPONS = {
   },
   slag: {
     name: 'Шлакобомба', hint: 'Отскакивает от грунта', speed: 640,
-    gravity: 1.05, wind: 0.75, radius: 73, damage: 62, charges: 2,
+    gravity: 1.05, wind: 0, radius: 73, damage: 62, charges: 2,
     bounce: true, fuse: 3, color: 0x9fe0c6,
   },
   hammer: {
     name: 'Кувалда', hint: 'Большая воронка', speed: 730,
-    gravity: 1.2, wind: 0.5, radius: 96, damage: 84, charges: 1,
+    gravity: 1.2, wind: 1, radius: 96, damage: 84, charges: 1,
     bounce: false, fuse: 5.2, color: 0xff9975,
   },
   magnet: {
@@ -35,19 +35,19 @@ export const WEAPONS = {
     bounce: false, fuse: 4.5, color: 0xf6a052,
   },
   toaster: {
-    name: 'Тостер', hint: 'Рассыпает три раскалённых тоста по поверхности', speed: 570,
+    name: 'Тостер', hint: 'Капли кислоты разъедают укрытия', speed: 570,
     gravity: 0.9, wind: 1.1, radius: 48, damage: 48, charges: 1,
     bounce: false, fuse: 5.2, color: 0xffac66,
   },
   air: {
-    name: 'Авиаудар', hint: 'Бьёт сверху по выбранной точке', speed: 330,
+    name: 'Авиаудар', hint: 'Поджигает грунт горящими каплями', speed: 330,
     gravity: 0.42, wind: 0.1, radius: 82, damage: 72, charges: 1,
     bounce: false, fuse: 3.2, color: 0xfff1a3,
   },
   cluster: {
-    name: 'Фейерверк', hint: 'Три кометы накрывают широкий участок', speed: 610,
-    gravity: 1.05, wind: 1, radius: 54, damage: 37, charges: 2,
-    bounce: false, fuse: 4.8, color: 0xf96ca8,
+    name: 'Фейерверк', hint: 'Через 3 секунды разбрасывает пять осколков', speed: 610,
+    gravity: 1.05, wind: 0, radius: 54, damage: 37, charges: 2,
+    bounce: true, fuse: 3, color: 0xf96ca8,
   },
   frost: {
     name: 'Криосфера', hint: 'При попадании или по таймеру гасит движение задетых роботов', speed: 530,
@@ -70,7 +70,7 @@ export const WEAPONS = {
     bounce: false, fuse: 2.5, color: 0xf26551,
   },
   prod: { name: 'Тык', hint: 'Сдвигает противника без урона', speed: 0, gravity: 0, wind: 0, radius: 40, damage: 0, charges: Infinity, bounce: false, fuse: 0, color: 0xffc867 },
-  bat: { name: 'Бита', hint: 'Отбрасывает ближайшего бойца под углом прицела', speed: 0, gravity: 0, wind: 0, radius: 51, damage: 25, charges: 3, bounce: false, fuse: 0, color: 0xec9071 },
+  bat: { name: 'Бита', hint: 'Отбрасывает ближайшего бойца под углом около 35°', speed: 0, gravity: 0, wind: 0, radius: 51, damage: 25, charges: 3, bounce: false, fuse: 0, color: 0xec9071 },
   drill: { name: 'Бур', hint: 'Прокладывает проход в направлении прицела за 2,5 секунды', speed: 0, gravity: 0, wind: 0, radius: 34, damage: 0, charges: 3, bounce: false, fuse: 0, color: 0x85e6de },
 } as const;
 
@@ -100,6 +100,13 @@ export interface TerrainRegion {
   readonly outline: readonly TerrainPoint[];
 }
 
+export interface HazardPool {
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+  kind: 'acid' | 'lava';
+}
 export interface Arena {
   readonly id: string;
   readonly name: string;
@@ -111,7 +118,8 @@ export interface Arena {
   readonly regions?: readonly TerrainRegion[];
   readonly landscape?: 'islands' | 'citadel';
   readonly platforms?: ReadonlyArray<readonly [left: number, top: number, right: number, bottom: number]>;
-  readonly layoutVersion?: 2;
+  readonly layoutVersion?: 2 | 3;
+  readonly hazards?: readonly HazardPool[];
   readonly signSites?: readonly number[];
   readonly barrelSites?: readonly number[];
   readonly layoutSeed?: number;

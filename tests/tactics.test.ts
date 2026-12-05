@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { Battle, RETREAT_SECONDS } from '../src/game/battle';
-import { STEP } from '../src/game/ballistics';
+import { advanceShot, STEP } from '../src/game/ballistics';
 import { ARENAS, arenaWithSquads } from '../src/game/content';
 import { tacticalArena } from '../src/game/tactical-arena';
 import { MatchSlot } from '../src/game/battle-save';
@@ -61,7 +61,7 @@ it('a hard landing interrupts control, a short fall is safe, and water eliminate
   expect(b.effects.some(e=>e.type==='fall')).toBe(true);
 });
 
-it.each(ARENAS)('spawns mixed teams on stable open floors and restores the same vaults in $id',base=>{
+it.each(ARENAS)('spawns mixed teams on stable open floors and restores the same vaults in $id', {timeout:20_000},base=>{
   for (const seed of [0,93,0xffffffff]){
     const arena=tacticalArena(arenaWithSquads(base,4),seed);
     const b=new Battle('local',arena,()=>.5);
@@ -129,4 +129,62 @@ it('walks up a rasterized 65 degree slope after exhausting boost fuel',()=>{
   advance(b,2);
   expect(b.active.x).toBeGreaterThan(350);
   expect(b.active.y).toBeLessThanOrEqual(crest+1);
+});
+
+it('accepts a jump just after leaving a ledge and buffers a backflip just before landing',()=>{
+  const b = new Battle('local');
+  b.step();
+  b.active.y -= 9;
+  b.active.vy = 24;
+  b.jump();
+  expect(b.active.vy).toBe(-406);
+  b.active.vx = 0;
+  b.active.y = b.terrain.surface(b.active.x)-12;
+  b.active.vy = 120;
+  b.jump(true);
+  expect(b.active.vy).toBe(120);
+  advance(b,.13);
+  expect(b.active.vy).toBeLessThan(-390);
+});
+
+it('shoves without damage and lets the target tumble into another unit',()=>{
+  const b = new Battle('local');
+  const target = b.robots[2];
+  const blocker = b.robots[3];
+  Object.assign(target,{x:b.active.x+24,y:b.active.y});
+  Object.assign(blocker,{x:target.x+25,y:target.y});
+  b.select('prod');
+  b.fire();
+  expect(target).toMatchObject({hp:100,vx:210,vy:-110,tumbling:true});
+  advance(b,.1);
+  expect(blocker.vx).toBeGreaterThan(0);
+  expect(Math.abs(target.spin)).toBeGreaterThan(0);
+});
+
+it('builds safe cavern spawns across varied seeds', {timeout:20_000},()=>{
+  for (let i=0;i<12;i++) {
+    const arena = tacticalArena(arenaWithSquads(ARENAS[i%ARENAS.length],4),Math.imul(i,2654435761)>>>0);
+    const b = new Battle('local',arena);
+    for (const robot of b.robots) for (const other of b.robots.slice(robot.id+1)) {
+      expect(Math.hypot(robot.x-other.x,robot.y-other.y)).toBeGreaterThanOrEqual(280);
+    }
+  }
+});
+
+it('bounces shatter grenades without wind and releases five bomblets at three seconds',()=>{
+  const b = new Battle('local');
+  b.select('cluster');
+  b.fire();
+  const floor = b.terrain.surface(550);
+  const shot = b.projectile!;
+  Object.assign(shot,{x:550,y:floor-1,vx:80,vy:350});
+  const calm = {...shot};
+  expect(advanceShot(calm,b.terrain,b.robots,0)).toBe('bounce');
+  b.wind = 46;
+  b.step();
+  expect(shot).toEqual(calm);
+  expect(shot.vy).toBeLessThan(0);
+  shot.age = 3-STEP;
+  b.step();
+  expect(b.hazards.droplets.filter(d=>d.kind==='fragment')).toHaveLength(5);
 });

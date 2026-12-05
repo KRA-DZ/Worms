@@ -96,11 +96,14 @@ it('applies the selected slag fuse to flight prediction and resolution', () => {
   expect(battle.terrain.craters[0].slice(0, 2)).toEqual([simulated.x, simulated.y]);
 });
 
-it('a toaster hit leaves three separate craters', () => {
+it('a toaster hit disperses acid and leaves corrosive pools', () => {
   const battle = new Battle('local', undefined, () => 0.5);
   battle.select('toaster');
   expect(battle.fire()).toBe(true);
   Object.assign(battle.projectile!, { x: 550, y: battle.terrain.surface(550) - 1, vx: 0, vy: 450 });
   battle.step();
-  expect(battle.terrain.craters.map(crater => crater[0])).toEqual([493, 550, 607]);
+  expect(battle.hazards.droplets).toHaveLength(5);
+  for (let tick=0;tick<200;tick++) battle.step();
+  expect(battle.hazards.puddles.length).toBeGreaterThan(0);
+  expect(battle.terrain.craters.length).toBeGreaterThan(1);
 });

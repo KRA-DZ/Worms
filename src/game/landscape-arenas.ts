@@ -87,3 +87,16 @@ export const CITADEL: Arena = {
     seam: '#48594f',
   },
 };
+
+export function cavernTier(x: number, floor: number, mirrored: boolean): TerrainRegion[] {
+  const shape = (material: 0|1|2, ...points: TerrainPoint[]): TerrainRegion => ({
+    material, outline: points.map(([dx,dy]) => [x + dx*(mirrored ? -1 : 1), floor + dy]),
+  });
+  return [
+    shape(1, [-216,-190],[-135,-222],[-40,-242],[81,-228],[175,-166],
+      [231,-102],[249,40],[164,52],[118,-41],[72,-87],[-135,-87],[-216,-43]),
+    shape(0, [-200,-102],[-148,-152],[-72,-168],[65,-155],[139,-108],
+      [205,-62],[261,-19],[264,62],[166,62],[104,-38],[44,-81],[-140,-81],[-207,-57]),
+    shape(1, [-182,-88],[-125,-81],[39,-81],[108,-37],[164,52],[102,83],[-164,45]),
+  ];
+}

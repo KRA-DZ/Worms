@@ -48,7 +48,7 @@ function paintLandscapeTerrain(context: CanvasRenderingContext2D, terrain: Terra
       const below = terrain.cell(column, row + 1);
       const naturalAbove = original[(row - 1) * columns + column];
       let color: string;
-      if (material === 2 && arena.layoutVersion === 2) {
+      if (material === 2 && arena.layoutVersion !== undefined) {
         const panel = Math.floor((column + row*.35)/24);
         color = palette.steel[Math.abs(panel) % palette.steel.length];
         if (!above) color = palette.edge[1];

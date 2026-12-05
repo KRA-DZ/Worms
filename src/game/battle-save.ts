@@ -1,3 +1,4 @@
+import { industrialArenaV2 } from './industrial-arena-v2';
 import { legacyArena } from './legacy-arena';
 import { tacticalArena } from './tactical-arena';
 import { Battle, MAX_TURNS, MOVE_BUDGET, TURN_SECONDS, type BattleCheckpoint } from './battle';
@@ -26,7 +27,7 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
   const { phase, projectile, robots, activeId, activeTeam, aim, ammo, lastRobot, craters, mines, supplies } = checkpoint;
   const dropLimit = Math.floor(MAX_TURNS / SUPPLY_INTERVAL);
 
-  if (checkpoint.layoutVersion !== undefined && checkpoint.layoutVersion !== 2) return false;
+  if (checkpoint.layoutVersion !== undefined && checkpoint.layoutVersion !== 2 && checkpoint.layoutVersion !== 3) return false;
   if (checkpoint.mode !== 'ai' && checkpoint.mode !== 'local') return false;
   if (!Object.hasOwn(AI_DIFFICULTIES, checkpoint.difficulty)) return false;
   if (checkpoint.turnSeconds !== undefined && ![30,45,60].includes(checkpoint.turnSeconds)) return false;
@@ -42,7 +43,8 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
   if (!Array.isArray(robots) || robots.length !== count || !robots.every((robot, index) =>
     robot?.id === index && robot.team === (index < arena.spawn[0].length ? 0 : 1) &&
     bounded(robot.x, 0, arena.width) && bounded(robot.y, -200, arena.height + 35) &&
-    bounded(robot.vx, -1000, 1000) && bounded(robot.vy, -1000, 1000) &&
+    (robot.tumbling === undefined || typeof robot.tumbling === 'boolean') &&
+    (robot.spin === undefined || bounded(robot.spin,-7,7)) && bounded(robot.vx, -1000, 1000) && bounded(robot.vy, -1000, 1000) &&
     (robot.jumpSpeed === undefined || bounded(robot.jumpSpeed,0,475)) && integer(robot.hp, 0, 100) && direction(robot.facing)
   ) || robots[activeId].team !== activeTeam) return false;
 
@@ -53,11 +55,20 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
 
   if (checkpoint.barrels !== undefined && (!Array.isArray(checkpoint.barrels) || checkpoint.barrels.length > 8 ||
     !checkpoint.barrels.every(b => bounded(b?.x,0,arena.width) && bounded(b.y,0,arena.height)))) return false;
+  const hazard = checkpoint.hazards;
+  if (hazard && (!bounded(hazard.clock,0,.25) ||
+    !Array.isArray(hazard.droplets) || hazard.droplets.length > 10 || !hazard.droplets.every(d =>
+      bounded(d?.x,-600,arena.width+600) && bounded(d.y,-1000,arena.height) &&
+      bounded(d.vx,-250,250) && bounded(d.vy,-250,1500) && bounded(d.age,0,2.51) &&
+      ['acid','lava','fragment'].includes(d.kind)) ||
+    !Array.isArray(hazard.puddles) || hazard.puddles.length > 30 || !hazard.puddles.every(p =>
+      bounded(p?.x,-21,arena.width) && bounded(p.y,-1000,arena.height) && p.width === 42 &&
+      p.depth === 25 && bounded(p.life,0,4) && ['acid','lava'].includes(p.kind)))) return false;
   if (!Array.isArray(lastRobot) || lastRobot.length !== 2 || !lastRobot.every((value, team) =>
     integer(value, -1, arena.spawn[team].length - 1)
   )) return false;
 
-  if (!Array.isArray(craters) || craters.length > MAX_TURNS * 25 || !craters.every(crater =>
+  if (!Array.isArray(craters) || craters.length > MAX_TURNS * 40 + 80 || !craters.every(crater =>
     Array.isArray(crater) && crater.length === 3 && bounded(crater[0], -72, arena.width + 72) &&
     bounded(crater[1], -1000, arena.height + 28) && bounded(crater[2], 1, 100)
   )) return false;
@@ -100,7 +111,7 @@ export class MatchSlot {
       if (!arena || ![2, 3, 4].includes(size)) return null;
       const base = arenaWithSquads(arena, size);
       if (checkpoint.layoutSeed !== undefined && !integer(checkpoint.layoutSeed,0,0xffffffff)) return null;
-      const matchArena = checkpoint.layoutSeed === undefined ? base : (checkpoint.layoutVersion === 2 ? tacticalArena : legacyArena)(base,checkpoint.layoutSeed);
+      const matchArena = checkpoint.layoutSeed === undefined ? base : (checkpoint.layoutVersion === 3 ? tacticalArena : checkpoint.layoutVersion === 2 ? industrialArenaV2 : legacyArena)(base,checkpoint.layoutSeed);
       return validCheckpoint(checkpoint, matchArena) ? Battle.resume(checkpoint, matchArena, random) : null;
     } catch {
       return null;

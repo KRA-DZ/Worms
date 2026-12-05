@@ -1,3 +1,5 @@
+import { cavernTier } from './landscape-arenas';
+import { Terrain } from './terrain';
 import type { Arena, TerrainPoint, TerrainRegion } from './content';
 
 type Outline = TerrainPoint[];
@@ -24,7 +26,8 @@ export function tacticalArena(base: Arena, seed: number): Arena {
   const spawnDepth: Record<number, number> = {};
   const barrelSites: number[] = [];
   const signSites: number[] = [];
-  const rotation = roll(4);
+  const hazards: NonNullable<Arena['hazards']>[number][] = [];
+  const rotation = (roll(4) + (base.landscape === 'citadel' ? 2 : base.landscape === 'islands' ? 1 : 0)) % 4;
   for (let bay = 0; bay < 4; bay++) {
     const x = 278 + 560 * bay + roll(37) - 18;
     const top = 295 + roll(165);
@@ -55,12 +58,18 @@ export function tacticalArena(base: Arena, seed: number): Arena {
         metal([[x+126,top+26],[x+136,top+26],[x+136,top+166],[x+116,top+182],[x+91,top+170],[x+87,top+150],[x+105,top+161],[x+126,top+151]]);
         break;
     }
-    // Broken service landings connect the high machinery to the hillside.
-    for (let y = floor-110, level = 0; y > top+55; y -= 125, level++) {
-      const cx = x + (level % 2 ? 214 : 146);
-      rock([[cx-52,y+13],[cx-24,y],[cx+37,y],[cx+56,y+10],[cx+18,y+47],[cx-19,y+36]]);
-    }
-    // A landing on each level; adjacent bays are at least 420 px apart at the closest slots.
+    regions.push(...cavernTier(x, floor-120, bay%2 !== 0));
+    // Broad sloping ledges and an arched span connect adjacent bays.
+    if (bay < 3) rock([[x+167,floor+31],[x+236,floor+65],[x+311,floor+54],[x+379,floor+14],
+      [x+377,floor+64],[x+315,floor+87],[x+267,floor+93],[x+231,floor+115],[x+193,floor+117]]);
+    const poolX = x-145;
+    cut([[poolX-64,floor+20],[poolX+48,floor+20],[poolX+30,floor+89],[poolX-43,floor+89]]);
+    hazards.push({x:poolX-51,y:floor+55,width:86,depth:34,kind:(bay+rotation)%2 ? 'acid' : 'lava'});
+    const landing = top + Math.min(196, Math.round((floor-top)/3));
+    rock([[x-244,landing+35],[x-199,landing],[x-144,landing],[x-112,landing+29],
+      [x-161,landing+77],[x-226,landing+66]]);
+    rock([[x+92,landing+147],[x+158,landing+106],[x+217,landing+98],[x+245,landing+119],
+      [x+234,landing+160],[x+169,landing+189]]);
     const upper = x-37, lower = x+54;
     const team = (bay + (seed & 1)) % 2;
     spawn[team].push(upper);
@@ -70,7 +79,28 @@ export function tacticalArena(base: Arena, seed: number): Arena {
     barrelSites.push(x-145);
     signSites.push(x+90);
   }
-  return {...base, width:2240,height:1260, horizon:undefined, platforms:undefined,
-    regions,layoutVersion:2,layoutSeed:seed,spawnDepth,barrelSites,signSites,
+  const arena: Arena = {...base, width:2240,height:1260, horizon:undefined, platforms:undefined,
+    regions,layoutVersion:3,layoutSeed:seed,spawnDepth,barrelSites,signSites,hazards,
     spawn:[spawn[0].slice(0,base.spawn[0].length),spawn[1].slice(0,base.spawn[1].length)]};
+  return pickSpawns(arena);
+}
+
+function pickSpawns(arena: Arena): Arena {
+  const terrain = new Terrain(arena);
+  const chosen: TerrainPoint[] = [];
+  const depth = {...arena.spawnDepth};
+  const spawn = arena.spawn.map(team => team.map(x => {
+    const start = depth[x];
+    for (const shift of [0,-16,16,-32,32,-48,48]) {
+      const px = x+shift, y = terrain.surface(px,start);
+      if (y >= arena.height-60 || chosen.some(([ox,oy]) => Math.hypot(px-ox,y-oy)<280)) continue;
+      if ([-9,0,9].some(dx => [1,20,40].some(dy=>terrain.solid(px+dx,y-dy)))) continue;
+      if (arena.hazards?.some(h=>px>=h.x && px<=h.x+h.width && y>=h.y)) continue;
+      depth[px] = start;
+      chosen.push([px,y]);
+      return px;
+    }
+    throw new Error('No safe spawn in reserved terrain bay');
+  })) as [number[],number[]];
+  return {...arena,spawn,spawnDepth:depth};
 }
