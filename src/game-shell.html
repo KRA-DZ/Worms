@@ -24,11 +24,7 @@
     <section class="frame" aria-label="Игровая арена">
       <div class="match-strip">
         <div class="map-label"><span class="map-mark" aria-hidden="true"></span><span id="arena-name">Грузовой двор</span></div>
-        <div id="score" class="match-score" hidden>
-          <div class="squad squad-copper"><span id="copper-name">Медные</span><progress id="copper-bar" aria-label="Прочность Медных" value="200" max="200"></progress><strong id="copper-hp">200</strong></div>
-          <div id="turn-clock" class="clock" role="timer" aria-label="Время хода">28</div>
-          <div class="squad squad-steel"><strong id="steel-hp">200</strong><progress id="steel-bar" aria-label="Прочность Стальных" value="200" max="200"></progress><span id="steel-name">Стальные</span></div>
-        </div>
+        <div id="turn-clock" class="clock" role="timer" aria-label="Время хода">28</div>
         <span id="match-mode" class="match-mode"></span>
       </div>
       <div class="stage">
@@ -64,6 +60,23 @@
         <div id="turn-caption" class="turn-caption" hidden><span id="turn-label"></span><span id="active-robot"></span><span id="wind" role="img"><i></i><b></b></span></div>
         <div id="match-clock" class="match-clock" role="status" hidden></div>
         <div id="supply-caption" class="supply-caption" hidden></div>
+      </div>
+
+      <div id="score" class="match-score" aria-label="Прочность команд" hidden>
+        <div class="squad squad-copper">
+          <img id="copper-portrait" width="27" height="27" alt="" />
+          <span id="copper-name">Медные</span>
+          <div class="squad-track" aria-hidden="true"><div id="copper-fill"></div></div>
+          <progress id="copper-bar" class="visually-hidden" aria-label="Прочность Медные" value="200" max="200"></progress>
+          <strong id="copper-hp">200</strong>
+        </div>
+        <div class="squad squad-steel">
+          <img id="steel-portrait" width="27" height="27" alt="" />
+          <span id="steel-name">Стальные</span>
+          <div class="squad-track" aria-hidden="true"><div id="steel-fill"></div></div>
+          <progress id="steel-bar" class="visually-hidden" aria-label="Прочность Стальные" value="200" max="200"></progress>
+          <strong id="steel-hp">200</strong>
+        </div>
       </div>
 
       <section id="battle-controls" hidden aria-label="Управление боем">

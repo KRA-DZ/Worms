@@ -73,7 +73,7 @@ export class AttractBattle {
   private respawn(): void {
     const { battle } = this;
     for (const robot of battle.robots) {
-      if (robot.hp > 0) continue;
+      if (robot.hp > 0 || robot.deathFuse !== undefined) continue;
       const ready = this.respawns.get(robot.id) ?? this.age + RESPAWN_DELAY;
       this.respawns.set(robot.id, ready);
       if (ready > this.age || battle.active === robot && battle.phase !== 'aim') continue;
@@ -83,6 +83,7 @@ export class AttractBattle {
       if (!home) continue;
       Object.assign(robot, home, { hp: 100, vx: 0, vy: 0, spin: 0, tumbling: false });
       delete robot.jumpSpeed;
+      delete robot.fallStartY;
       this.respawns.delete(robot.id);
     }
   }

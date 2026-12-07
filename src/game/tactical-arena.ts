@@ -1,4 +1,4 @@
-import { cavernTier } from './landscape-arenas';
+import { cavernTier, expandLandscape } from './landscape-arenas';
 import { Terrain } from './terrain';
 import type { Arena, TerrainPoint, TerrainRegion } from './content';
 
@@ -12,7 +12,7 @@ function ring(x: number, y: number, rx: number, ry: number, teeth = false): Outl
   });
 }
 
-export function tacticalArena(base: Arena, seed: number): Arena {
+export function tacticalArena(base: Arena, seed: number, version: 3 | 4 = 4): Arena {
   let state = seed >>> 0;
   function roll(limit: number) {
     state = (Math.imul(state,1664525) + 1013904223) >>> 0;
@@ -82,7 +82,7 @@ export function tacticalArena(base: Arena, seed: number): Arena {
   const arena: Arena = {...base, width:2240,height:1260, horizon:undefined, platforms:undefined,
     regions,layoutVersion:3,layoutSeed:seed,spawnDepth,barrelSites,signSites,hazards,
     spawn:[spawn[0].slice(0,base.spawn[0].length),spawn[1].slice(0,base.spawn[1].length)]};
-  return pickSpawns(arena);
+  return pickSpawns(version === 4 ? expandLandscape(arena) : arena);
 }
 
 function pickSpawns(arena: Arena): Arena {
@@ -91,9 +91,11 @@ function pickSpawns(arena: Arena): Arena {
   const depth = {...arena.spawnDepth};
   const spawn = arena.spawn.map(team => team.map(x => {
     const start = depth[x];
-    for (const shift of [0,-16,16,-32,32,-48,48]) {
+    const shifts = arena.layoutVersion === 4 ? [0,-16,16,-32,32,-48,48,-64,64,-80,80,-104,104,-128,128] :
+      [0,-16,16,-32,32,-48,48];
+    for (const shift of shifts) {
       const px = x+shift, y = terrain.surface(px,start);
-      if (y >= arena.height-60 || chosen.some(([ox,oy]) => Math.hypot(px-ox,y-oy)<280)) continue;
+      if (y >= arena.height-60 || chosen.some(([ox,oy]) => Math.hypot(px-ox,y-oy) < (arena.layoutVersion === 4 ? 300 : 280))) continue;
       if ([-9,0,9].some(dx => [1,20,40].some(dy=>terrain.solid(px+dx,y-dy)))) continue;
       if (arena.hazards?.some(h=>px>=h.x && px<=h.x+h.width && y>=h.y)) continue;
       depth[px] = start;

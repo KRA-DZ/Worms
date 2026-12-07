@@ -1,3 +1,4 @@
+import { Terrain } from './terrain';
 import type { Arena, TerrainPoint, TerrainRegion } from './content';
 
 const rock = (...outline: TerrainPoint[]): TerrainRegion => ({ material: 1, outline });
@@ -98,5 +99,67 @@ export function cavernTier(x: number, floor: number, mirrored: boolean): Terrain
     shape(0, [-200,-102],[-148,-152],[-72,-168],[65,-155],[139,-108],
       [205,-62],[261,-19],[264,62],[166,62],[104,-38],[44,-81],[-140,-81],[-207,-57]),
     shape(1, [-182,-88],[-125,-81],[39,-81],[108,-37],[164,52],[102,83],[-164,45]),
+  ];
+}
+
+const BIOME_PALETTES: Record<NonNullable<Arena['biome']>, Arena['palette']> = {
+  meadow: { air: '#7fc8d7', edge: ['#c4f16a', '#76bd43', '#396d3a'],
+    rock: ['#805034', '#94623c', '#694431', '#a16e48', '#583b31'],
+    steel: ['#866443', '#ad8354', '#694734', '#c39861'], seam: '#4d3025' },
+  industrial: { air: '#714646', edge: ['#ffc969', '#d78142', '#483941'],
+    rock: ['#594951', '#765551', '#3f3945', '#684d48', '#846258'],
+    steel: ['#7f5248', '#915e46', '#53515a', '#63636a'], seam: '#302b35' },
+  cavern: { air: '#282136', edge: ['#8bf7b0', '#58a586', '#40324f'],
+    rock: ['#473451', '#584269', '#392b4a', '#624871', '#31273f'],
+    steel: ['#655375', '#7c628a', '#524064', '#886b93'], seam: '#2c223a' },
+  ruins: { air: '#a46c54', edge: ['#ffe2a2', '#dca263', '#b97e52'],
+    rock: ['#af7751', '#c48f60', '#936044', '#d6a674', '#b27957'],
+    steel: ['#ba8a63', '#d0a578', '#a16f4f', '#dfb185'], seam: '#7a503c' },
+};
+
+export function expandLandscape(base: Arena): Arena {
+  const width = 2800;
+  const height = 1400;
+  const scaleX = width / base.width;
+  const scaleY = height / base.height;
+  const mapX = (x: number) => Math.round(x * scaleX);
+  const biome = base.landscape === 'islands' ? 'meadow' : base.landscape === 'citadel' ? 'cavern' :
+    base.id === 'dry-dock' ? 'ruins' : 'industrial';
+  const regions: TerrainRegion[] = (base.regions ?? []).map(({ material, outline }) => ({
+    material, outline: outline.map(([x, y]) => [mapX(x), y * scaleY]),
+  }));
+  const spawn = base.spawn.map(team => team.map(mapX)) as [number[], number[]];
+  const spawnDepth = Object.fromEntries(Object.entries(base.spawnDepth ?? {}).map(([x, y]) => [mapX(Number(x)), Math.round(y * scaleY)]));
+  const arena: Arena = { ...base, width, height, biome, layoutVersion: 4, palette: BIOME_PALETTES[biome],
+    regions, spawn, spawnDepth, barrelSites: base.barrelSites?.map(mapX), signSites: base.signSites?.map(mapX),
+    hazards: base.hazards?.map(hazard => ({ ...hazard, x: mapX(hazard.x), y: hazard.y * scaleY,
+      width: mapX(hazard.width), depth: hazard.depth * scaleY })) };
+  if (biome !== 'meadow' && biome !== 'ruins') return arena;
+
+  const terrain = new Terrain(arena);
+  for (let bay = 0; bay < 4; bay++) {
+    const x = mapX(278 + bay * 560 + 101);
+    const y = terrain.surface(x);
+    if (y >= height - 220 || !terrain.solid(x - 9, y + 10) || !terrain.solid(x + 9, y + 10)) continue;
+    if (biome === 'meadow') regions.push(...climbableTree(x, y));
+    else regions.push(
+      stone([x-33,y+6], [x-33,y-12], [x+32,y-12], [x+32,y+6]),
+      stone([x-16,y], [x-14,y-105], [x+14,y-105], [x+18,y]),
+      stone([x-27,y-95], [x-27,y-116], [x+27,y-116], [x+27,y-95]),
+    );
+  }
+  return arena;
+}
+
+function climbableTree(x: number, y: number): TerrainRegion[] {
+  const part = (material: 3 | 4, ...outline: TerrainPoint[]): TerrainRegion => ({
+    material, outline: outline.map(([dx, dy]) => [x + dx, y + dy]),
+  });
+  return [
+    part(3, [-32,5], [-15,-22], [-12,-111], [-4,-159], [12,-158], [10,-103], [19,-24], [33,5]),
+    part(3, [-9,-91], [-66,-64], [-72,-74], [-12,-110], [2,-112], [64,-106], [67,-93], [14,-94]),
+    part(4, [-93,-76], [-87,-99], [-66,-112], [-39,-109], [-20,-96], [-14,-75], [-43,-64], [-75,-65]),
+    part(4, [18,-110], [30,-131], [63,-136], [88,-122], [92,-101], [62,-88], [39,-91]),
+    part(4, [-62,-158], [-50,-179], [-30,-195], [9,-202], [41,-187], [57,-164], [48,-143], [12,-129], [-33,-135]),
   ];
 }

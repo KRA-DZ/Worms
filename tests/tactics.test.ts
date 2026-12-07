@@ -10,7 +10,7 @@ function advance(b:Battle,seconds:number) {
 }
 
 it('pauses the aim clock in inventory and lets the shooter retreat exactly once',()=>{
-  const b = new Battle('local',undefined,Math.random,'normal',undefined,60);
+  const b = new Battle('local',undefined,Math.random,'normal',undefined,60,undefined,false);
   b.inventoryOpen = true;
   advance(b,1);
   expect(b.remaining).toBe(60);
@@ -51,7 +51,10 @@ it('a hard landing interrupts control, a short fall is safe, and water eliminate
   advance(b,.3);
   expect(actor.hp).toBe(100);
   actor.y-=180;
-  advance(b,.85);
+  advance(b,.9);
+  expect(actor.hp).toBe(100);
+  actor.y-=240;
+  advance(b,1.05);
   expect(actor.hp).toBeLessThan(95);
   expect(b.phase).toBe('settling');
   expect(b.canMove).toBe(false);
@@ -88,7 +91,7 @@ it.each(ARENAS)('spawns mixed teams on stable open floors and restores the same 
 
 it('allows repeated high jumps with empty boost fuel and safe landings at takeoff height',()=>{
   const base = ARENAS[0];
-  const b = new Battle('local',{...base,horizon:[[0,470],[base.width,470]],spawn:[[400],[900]]});
+  const b = new Battle('local',{...base,horizon:[[0,470],[base.width,470]],spawn:[[400],[900]]}, () => .5, 'normal', undefined, undefined, undefined, false);
   b.fuel = 0;
   b.setAim({angle:-100});
   expect(b.aim.angle).toBe(-85);
@@ -187,4 +190,55 @@ it('bounces shatter grenades without wind and releases five bomblets at three se
   shot.age = 3-STEP;
   b.step();
   expect(b.hazards.droplets.filter(d=>d.kind==='fragment')).toHaveLength(5);
+});
+
+it('waits for last words and chain blasts before showing one damage total per unit', () => {
+  const b = new Battle('local', undefined, () => .5, 'normal', undefined, undefined, undefined, false);
+  const target = b.robots[2];
+  const next = b.robots[3];
+  Object.assign(next, { x: target.x + 37, y: target.y });
+  b.damageRobot(target, 26);
+  b.damageRobot(target, 74);
+  b.skip();
+  expect(b.lastWords(target)).toBeTruthy();
+  advance(b, .55);
+  expect(b.terrain.craters).toHaveLength(0);
+  expect(b.effects.filter(effect => effect.type === 'damage')).toHaveLength(0);
+  advance(b, .1);
+  expect(b.terrain.craters).toHaveLength(1);
+  expect(next.tumbling).toBe(true);
+  for (let tick = 0; tick < 1600 && !b.effects.some(effect => effect.type === 'damage'); tick++) b.step();
+  expect(b.turn).toBe(1);
+  const totals = b.effects.filter(effect => effect.type === 'damage');
+  expect(totals.map(effect => effect.value)).toEqual([100, 100 - next.hp]);
+  const restored = Battle.resume(b.checkpoint()!, b.arena);
+  expect(restored.effects).toEqual(totals);
+  advance(b, 1);
+  expect(b.turn).toBe(2);
+});
+
+it('immediately detonates a mine struck by a tumbling unit', () => {
+  const b = new Battle('local', undefined, () => .5, 'normal', undefined, undefined, undefined, false);
+  const robot = b.active;
+  Object.assign(robot, { vx: 430, tumbling: true });
+  b.mines.push({ x: robot.x + 22, y: robot.y, armsAt: 2 });
+  b.step();
+  expect(b.mines).toHaveLength(0);
+  expect(b.effects.some(effect => effect.type === 'blast' && effect.weapon === 'mine')).toBe(true);
+});
+
+it('keeps new biome props solid and preserves the previous generated layout', () => {
+  const islands = ARENAS.find(arena => arena.id === 'sky-islands')!;
+  const classic = tacticalArena(islands, 71, 3);
+  const meadow = tacticalArena(islands, 71);
+  expect([classic.width, classic.height, classic.layoutVersion]).toEqual([2240, 1260, 3]);
+  expect([meadow.width, meadow.height, meadow.biome, meadow.layoutVersion]).toEqual([2800, 1400, 'meadow', 4]);
+  const { terrain } = new Battle('local', meadow);
+  const foliage = terrain.cells.indexOf(4);
+  expect(foliage).toBeGreaterThan(-1);
+  const x = (foliage % terrain.columns) * meadow.cellSize + 2;
+  const y = Math.floor(foliage / terrain.columns) * meadow.cellSize + 2;
+  expect(terrain.solid(x, y)).toBe(true);
+  terrain.carve(x, y, 14);
+  expect(terrain.solid(x, y)).toBe(false);
 });

@@ -326,6 +326,9 @@ function enterBattle(battle: Battle, resume = false): void {
   menu.hidden = true;
   document.body.classList.add('in-battle');
   controls.hidden = false;
+  for (const [index, color] of ['copper', 'steel'].entries()) {
+    byId<HTMLImageElement>(color + '-portrait').src = assetUrl(IMAGE_FILES[battle.teamStyles[index]]);
+  }
   byId('score').hidden = false;
   turnCaption.hidden = false;
   supplyCaption.hidden = false;
@@ -385,6 +388,7 @@ function updateBattle(battle: Battle): void {
     const bar = byId<HTMLProgressElement>(color + '-bar');
     bar.max = battle.arena.spawn[team].length * 100;
     bar.value = health;
+    byId(color + '-fill').style.width = `${100 * health / bar.max}%`;
   }
   byId('turn-clock').textContent = String(Math.ceil(battle.remaining)).padStart(2, '0');
   byId('turn-clock').classList.toggle('urgent', battle.phase === 'aim' && battle.remaining <= 7);

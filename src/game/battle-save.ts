@@ -28,7 +28,7 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
   const { phase, projectile, robots, activeId, activeTeam, aim, ammo, lastRobot, craters, mines, supplies } = checkpoint;
   const dropLimit = Math.floor(MAX_TURNS / MIN_SUPPLY_INTERVAL);
 
-  if (checkpoint.layoutVersion !== undefined && checkpoint.layoutVersion !== 2 && checkpoint.layoutVersion !== 3) return false;
+  if (checkpoint.layoutVersion !== undefined && checkpoint.layoutVersion !== 2 && checkpoint.layoutVersion !== 3 && checkpoint.layoutVersion !== 4) return false;
   if (checkpoint.mode !== 'ai' && checkpoint.mode !== 'local') return false;
   if (!Object.hasOwn(AI_DIFFICULTIES, checkpoint.difficulty)) return false;
   if (checkpoint.turnSeconds !== undefined && ![30,45,60].includes(checkpoint.turnSeconds)) return false;
@@ -39,6 +39,7 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
   if (checkpoint.jetpackFuel !== undefined && (!bounded(checkpoint.jetpackFuel, 0, JETPACK_FUEL) ||
     (checkpoint.jetpackFuel > 0 && (phase !== 'aim' || checkpoint.weapon === 'jetpack')))) return false;
   if (checkpoint.nextSupplyTurn !== undefined && !integer(checkpoint.nextSupplyTurn, checkpoint.turn + 1, MAX_TURNS + MAX_SUPPLY_INTERVAL)) return false;
+  if (checkpoint.damagePause !== undefined && (!bounded(checkpoint.damagePause, 0, .85) || phase !== 'settling')) return false;
   if (checkpoint.blastPause !== undefined && !bounded(checkpoint.blastPause,0,.62)) return false;
   if (checkpoint.retreat !== undefined && !bounded(checkpoint.retreat,0,4)) return false;
   if (checkpoint.drillSteps !== undefined && !integer(checkpoint.drillSteps,0,25)) return false;
@@ -53,6 +54,9 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
     bounded(robot.x, 0, arena.width) && bounded(robot.y, -200, arena.height + 35) &&
     (robot.tumbling === undefined || typeof robot.tumbling === 'boolean') &&
     (robot.spin === undefined || bounded(robot.spin,-7,7)) && bounded(robot.vx, -1000, 1000) && bounded(robot.vy, -1000, 1000) &&
+    (robot.fallStartY === undefined || bounded(robot.fallStartY, -200, arena.height + 35)) &&
+    (robot.turnDamage === undefined || integer(robot.turnDamage, 0, 1000)) &&
+    (robot.deathFuse === undefined || (robot.hp === 0 && bounded(robot.deathFuse, 0, .6))) &&
     (robot.jumpSpeed === undefined || bounded(robot.jumpSpeed, 0, MAX_FALL_SPEED)) && integer(robot.hp, 0, 100) && direction(robot.facing)
   ) || robots[activeId].team !== activeTeam) return false;
 
@@ -64,7 +68,7 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
   if (ammo[0].jetpack !== ammo[1].jetpack) return false;
 
   if (checkpoint.barrels !== undefined && (!Array.isArray(checkpoint.barrels) || checkpoint.barrels.length > 8 ||
-    !checkpoint.barrels.every(b => bounded(b?.x,0,arena.width) && bounded(b.y,0,arena.height)))) return false;
+    !checkpoint.barrels.every(b => bounded(b?.x,0,arena.width) && bounded(b.y,-200,arena.height) && (b.vx === undefined || bounded(b.vx,-1000,1000)) && (b.vy === undefined || bounded(b.vy,-1000,1500))))) return false;
   const hazard = checkpoint.hazards;
   if (hazard && (!bounded(hazard.clock,0,.25) ||
     !Array.isArray(hazard.droplets) || hazard.droplets.length > 10 || !hazard.droplets.every(d =>
@@ -80,7 +84,7 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
 
   if (!Array.isArray(craters) || craters.length > MAX_TURNS * 40 + 80 || !craters.every(crater =>
     Array.isArray(crater) && crater.length === 3 && bounded(crater[0], -72, arena.width + 72) &&
-    bounded(crater[1], -1000, arena.height + 28) && bounded(crater[2], 1, 100)
+    bounded(crater[1], -1000, arena.height + 28) && bounded(crater[2], 1, 130)
   )) return false;
   if (mines !== undefined && (!Array.isArray(mines) || mines.length > MAX_TURNS + 5 || !mines.every(mine =>
     bounded(mine?.x, 0, arena.width) && bounded(mine.y, -1000, arena.height) &&
@@ -98,7 +102,7 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
   if (aim.fuse !== undefined && !integer(aim.fuse, 1, 5)) return false;
   if (!WEAPON_IDS.includes(checkpoint.weapon) || !bounded(checkpoint.wind, -46, 46)) return false;
   if (!bounded(checkpoint.remaining, 0, checkpoint.turnSeconds ?? TURN_SECONDS) || !bounded(checkpoint.fuel, 0, MOVE_BUDGET)) return false;
-  if (!bounded(checkpoint.settledFor, 0, 0.53) || !bounded(checkpoint.settlingTime, 0, 2.61)) return false;
+  if (!bounded(checkpoint.settledFor, 0, 0.53) || !bounded(checkpoint.settlingTime, 0, 8.01)) return false;
   if (typeof checkpoint.status !== 'string' || checkpoint.status.length > 50) return false;
   if (phase !== 'projectile') return projectile === null;
   return !!projectile && projectile.shooter === activeId && projectile.weapon === checkpoint.weapon &&
@@ -124,7 +128,7 @@ export class MatchSlot {
       if (!arena || ![2, 3, 4].includes(size)) return null;
       const base = arenaWithSquads(arena, size);
       if (checkpoint.layoutSeed !== undefined && !integer(checkpoint.layoutSeed,0,0xffffffff)) return null;
-      const matchArena = checkpoint.layoutSeed === undefined ? base : (checkpoint.layoutVersion === 3 ? tacticalArena : checkpoint.layoutVersion === 2 ? industrialArenaV2 : legacyArena)(base,checkpoint.layoutSeed);
+      const matchArena = checkpoint.layoutSeed === undefined ? base : (checkpoint.layoutVersion === 4 ? tacticalArena : checkpoint.layoutVersion === 3 ? (a: Arena, seed: number) => tacticalArena(a, seed, 3) : checkpoint.layoutVersion === 2 ? industrialArenaV2 : legacyArena)(base,checkpoint.layoutSeed);
       return validCheckpoint(checkpoint, matchArena) ? Battle.resume(checkpoint, matchArena, random) : null;
     } catch {
       return null;

@@ -9,7 +9,7 @@ import Phaser from 'phaser';
 import { ROBOT_HEIGHT, STEP, JETPACK_FUEL, airPower, launch, predict, type Point } from './ballistics';
 import { Battle } from './battle';
 import { chooseShot } from './ai';
-import { AI_DIFFICULTIES, targetsFromAbove, ARENAS, WEAPONS, type Arena } from './content';
+import { AI_DIFFICULTIES, targetsFromAbove, ARENAS, WEAPONS, robotNicknames, type Arena } from './content';
 import { paintTerrain } from './paint-terrain';
 import type { Skin } from './profile';
 import type { Sound } from './audio';
@@ -57,6 +57,7 @@ export class Field extends Phaser.Scene {
   private overlays: Phaser.GameObjects.Image[] = [];
   private overlayCount = 0;
   private health: Phaser.GameObjects.Text[] = [];
+  private nicknames: string[] = [];
   private sparks: Particle[] = [];
   private blasts: BlastAnimation[] = [];
   private trail: Point[] = [];
@@ -122,7 +123,7 @@ export class Field extends Phaser.Scene {
 
   get playerCanAim(): boolean {
     const battle = this.battle;
-    return !!battle && !this.paused && battle.phase === 'aim' && !battle.jetpackFuel &&
+    return !!battle && !this.paused && battle.canAim &&
       (battle.mode === 'local' || battle.activeTeam === 0);
   }
 
@@ -154,6 +155,7 @@ export class Field extends Phaser.Scene {
     this.weapons = [];
     this.health.forEach(text => text.destroy());
     this.health = [];
+    this.nicknames = robotNicknames(battle.teamStyles, battle.arena.spawn[0].length, battle.arena.layoutSeed ?? 0);
     this.poses = battle.robots.map(robot => new CharacterPose(robot));
     this.robots = battle.robots.map((robot, index) => {
       const sprite = this.add.image(0, 0, (this.attract?.cast[index] ?? battle.teamStyles[robot.team]))
@@ -270,7 +272,7 @@ export class Field extends Phaser.Scene {
       const previousTurn = battle.turn;
       const previousPhase = battle.phase;
       this.accumulator += Math.min(elapsed / 1000, 0.25);
-      if (battle.mode === 'ai' && battle.activeTeam === 1 && battle.phase === 'aim') this.takeAiTurn(battle);
+      if (battle.mode === 'ai' && battle.activeTeam === 1 && battle.canAim) this.takeAiTurn(battle);
 
       if (battle.mode === 'ai' && battle.activeTeam === 1 && battle.retreat > 0) {
         const dir = battle.aim.direction === 1 ? -1 : 1;
@@ -351,6 +353,8 @@ export class Field extends Phaser.Scene {
 
   private playEffects(battle: Battle): void {
     const sound = this.battle ? this.effectsSound : null;
+    const damage = battle.effects.filter(effect => effect.type === 'damage');
+    if (this.battle && damage.length) this.cameraRig.showDamage(damage);
     for (const effect of battle.effects.splice(0)) {
       if (effect.type === 'land' || effect.type === 'tick' || effect.type === 'mine-beep' || effect.type === 'sudden-death') sound?.play(effect.type);
       else if (effect.type === 'voice') sound?.voice(effect.skin, effect.hurt);
@@ -378,8 +382,8 @@ export class Field extends Phaser.Scene {
       } else if (effect.type === 'damage' || effect.type === 'supply') {
         const supply = effect.type === 'supply';
         if (supply) sound?.play('select');
-        const label = this.add.text(effect.x, effect.y - 22, supply ? effect.text : String(-effect.value), {
-          fontFamily: 'monospace', fontSize: supply ? '18px' : '23px', fontStyle: 'bold', color: supply ? '#c1ffe2' : '#ff6658',
+        const label = this.add.text(effect.x, effect.y - (supply ? 22 : 42), supply ? effect.text : String(-effect.value), {
+          fontFamily: 'monospace', fontSize: supply ? '18px' : '30px', fontStyle: 'bold', color: supply ? '#c1ffe2' : '#ffdc85',
           stroke: '#552e2f', strokeThickness: 6,
         }).setOrigin(0.5).setDepth(6);
         this.tweens.add({ targets: label, y: label.y - 46, alpha: 0, duration: 900, onComplete: () => label.destroy() });
@@ -463,7 +467,7 @@ export class Field extends Phaser.Scene {
       paintTerrain(context, battle.terrain,rect);
       const grain = this.textures.get(SPRITES.terrain).getSourceImage() as HTMLImageElement;
       const pattern = context.createPattern(grain, 'repeat');
-      if (pattern) {
+      if (pattern && !battle.arena.biome) {
         context.save();
         context.globalCompositeOperation = 'source-atop';
         context.fillStyle = pattern;
@@ -498,9 +502,18 @@ export class Field extends Phaser.Scene {
       const held = this.weapons[index];
       held.setVisible(robot.hp > 0);
       const isActive = robot.id === battle.activeId && battle.phase !== 'finished';
-      sprite.setVisible(robot.hp > 0);
+      sprite.setVisible(robot.hp > 0 || robot.deathFuse !== undefined);
       label.setVisible(robot.hp > 0 && this.battle !== null);
-      if (robot.hp <= 0) return;
+      if (robot.hp <= 0) {
+        if (robot.deathFuse === undefined) return;
+        sprite.setPosition(robot.x, robot.y).setAlpha(.72).setRotation(0);
+        const words = battle.lastWords(robot);
+        if (words) {
+          if (label.text !== words) label.setText(words).setBackgroundColor('#352438').setPadding(6, 3);
+          label.setVisible(true).setPosition(robot.x, robot.y - 72);
+        }
+        return;
+      }
 
       const flying = isActive && battle.jetpackFuel > 0;
       const walking = !flying && isActive && battle.moveDirection !== 0 && battle.canMove && !this.paused;
@@ -557,7 +570,8 @@ export class Field extends Phaser.Scene {
       if (!this.battle) return;
       graphics.fillStyle(0x24212a, 0.9).fillRect(x - 21, y - 55, 42, 7);
       graphics.fillStyle(color).fillRect(x - 19, y - 53, Math.round(robot.hp * 0.38), 3);
-      label.setText(String(robot.hp)).setPosition(x, y - 64);
+      if (label.style.backgroundColor === '#352438') label.setBackgroundColor('transparent').setPadding(0);
+      label.setText(`${this.nicknames[index]} · ${robot.hp}`).setPosition(x, y - 65);
       if (flying) {
         const nozzle = x - robot.facing * 12;
         const flame = y + 9 + Math.sin(time * .08) * 5;
@@ -567,7 +581,7 @@ export class Field extends Phaser.Scene {
         graphics.fillStyle(0xffb95c).fillRect(x - 19, y - 45, 38 * battle.jetpackFuel / JETPACK_FUEL, 2);
       }
       if (isActive) {
-        const top = y - 78 - (this.paused ? 0 : Math.round(Math.sin(time * 0.007) * 2));
+        const top = y - 85 - (this.paused ? 0 : Math.round(Math.sin(time * 0.007) * 2));
         this.overlay(SPRITES.turn, x, top, 5).setDisplaySize(16, 16);
       }
     });

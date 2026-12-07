@@ -8,12 +8,14 @@ export class BattleCamera {
   private center: Point = { x: 0, y: 0 };
   private manual: Point | null = null;
   private impact: Point | null = null;
+  private damage: readonly Point[] = [];
   private turn = 0;
   private magnification = 1;
 
   reset(battle: Battle): void {
     this.center = { x: battle.arena.width / 2, y: battle.arena.height / 2 };
     this.manual = this.impact = null;
+    this.damage = [];
     this.magnification = 1;
     this.turn = battle.turn;
   }
@@ -28,6 +30,8 @@ export class BattleCamera {
   }
 
   explode(at: Point): void { this.impact = at; }
+
+  showDamage(points: readonly Point[]): void { this.damage = points; }
 
   updateAttract(cam: Phaser.Cameras.Scene2D.Camera, battle: Battle, dt: number): void {
     const { width, height } = battle.arena;
@@ -44,11 +48,22 @@ export class BattleCamera {
     const retreating = battle.retreat > 0 && (battle.moveDirection !== 0 || Math.abs(battle.active.vy) > 5);
     if (battle.turn !== this.turn || (battle.projectile && !retreating)) {
       this.manual = this.impact = null;
+      this.damage = [];
       this.turn = battle.turn;
     }
     if (battle.phase === 'aim' && (battle.moveDirection || battle.active.vy)) this.manual = null;
     const overview = Math.max(cam.width / width, cam.height / height);
     const focus = Math.max(overview * 1.32, Math.min(cam.width / 930, cam.height / 525));
+    if (this.damage.length) {
+      const xs = this.damage.map(point => point.x);
+      const ys = this.damage.map(point => point.y - 32);
+      const left = Math.min(...xs), right = Math.max(...xs);
+      const top = Math.min(...ys), bottom = Math.max(...ys);
+      this.center = { x: (left + right) / 2, y: (top + bottom) / 2 };
+      cam.setZoom(Math.min(focus, cam.width / (right - left + 180), cam.height / (bottom - top + 190)));
+      cam.centerOn(this.center.x, this.center.y);
+      return;
+    }
     const minZoom = Math.min(cam.width / width, cam.height / height);
     const zoom = playing ? Math.max(minZoom, focus * this.magnification *
       (battle.projectile ? .88 : this.impact ? .68 : 1)) : overview;
