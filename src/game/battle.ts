@@ -15,6 +15,9 @@ export const MAX_TURNS = 26;
 export const BOOST_COST = 56;
 export const MAX_FALL_SPEED = 680;
 const BODY_HALF_WIDTH = 9;
+const STEP_UP = 12;
+const SIDE_CLEARANCE = 1.5;
+const BARREL_CONTACT_MARGIN = 8;
 const JUMP_GRACE = .14;
 const SAFE_DROP = 190;
 const GRAVITY = 570;
@@ -480,11 +483,12 @@ export class Battle {
     this.coyoteTimer = this.grounded(this.active) ? JUMP_GRACE : Math.max(0,this.coyoteTimer-STEP);
     this.tryJump();
     this.jumpBufferTimer = this.canMove ? Math.max(0,this.jumpBufferTimer-STEP) : 0;
+    let walked = false;
     if (!this.jetpackFuel && this.canMove && !this.active.tumbling && this.moveDirection !== 0) {
       const distance = 116 * STEP;
       this.active.facing = this.moveDirection;
       if (this.phase === 'aim') this.setAim({ direction: this.moveDirection });
-      this.moveX(this.active, distance * this.moveDirection);
+      walked = this.moveX(this.active, distance * this.moveDirection);
     }
     for (const robot of this.robots) {
       if (robot.hp <= 0 || (this.phase === 'drilling' && robot === this.active)) continue;
@@ -495,7 +499,7 @@ export class Battle {
           continue;
         }
       }
-      this.stepRobot(robot);
+      this.stepRobot(robot, robot === this.active && walked);
     }
     this.stepBarrels();
     this.stepDeaths();
@@ -785,21 +789,24 @@ export class Battle {
   private collision(x: number, feet: number): boolean {
     for (const dx of [-BODY_HALF_WIDTH, 0, BODY_HALF_WIDTH]) {
       for (const dy of [1, 20, ROBOT_HEIGHT - 5]) {
-        if (this.terrain.solid(x + dx, feet - dy)) return true;
+        const offset = dy === 1 || dx === 0 ? dx : dx - Math.sign(dx) * SIDE_CLEARANCE;
+        if (this.terrain.solid(x + offset, feet - dy)) return true;
       }
     }
     return false;
   }
 
   private grounded(robot: Robot): boolean {
-    return robot.vy >= 0 && this.collision(robot.x, robot.y + 2.1);
+    return robot.vy >= 0 && [-BODY_HALF_WIDTH, 0, BODY_HALF_WIDTH].some(
+      offset => this.terrain.solid(robot.x + offset, robot.y + 1.1));
   }
 
   private moveX(robot: Robot, distance: number): boolean {
     const x = Math.max(13, Math.min(this.arena.width - 13, robot.x + distance));
     if (x === robot.x) return false;
-    const maxRise = this.grounded(robot) ? Math.ceil(Math.tan(65*Math.PI/180) * Math.max(this.arena.cellSize, Math.abs(distance)) / this.arena.cellSize) * this.arena.cellSize : 0;
+    const maxRise = this.grounded(robot) ? STEP_UP : 0;
     for (let rise = 0; rise <= maxRise; rise++) {
+      if (rise && this.collision(robot.x, robot.y - rise)) break;
       if (!this.collision(x, robot.y - rise)) {
         robot.x = x;
         robot.y -= rise;
@@ -819,6 +826,7 @@ export class Battle {
     if (robot.vy) robot.y = y;
     if (this.flightInput.x) this.setAim({ direction: this.flightInput.x < 0 ? -1 : 1 });
     this.bumpUnits(robot);
+    this.hitExplosives(robot);
     if (this.jetpackFuel <= STEP + 1e-9) this.dropJetpack();
     else this.jetpackFuel -= STEP;
     if (robot.y >= this.waterY) this.drown(robot);
@@ -847,6 +855,7 @@ export class Battle {
   private stepBarrels(): void {
     for (const barrel of [...this.barrels]) {
       if (!this.barrels.includes(barrel)) continue;
+      const oldX = barrel.x, oldY = barrel.y;
       if (barrel.vy !== undefined) {
         const x = barrel.x + (barrel.vx ?? 0) * STEP;
         barrel.vy += GRAVITY * STEP;
@@ -862,13 +871,24 @@ export class Battle {
         barrel.y = Math.min(barrel.y + 200 * STEP, this.terrain.surface(barrel.x, barrel.y));
       }
       if (barrel.y >= this.waterY) this.barrels.splice(this.barrels.indexOf(barrel), 1);
+      else if ((oldX !== barrel.x || oldY !== barrel.y) &&
+          this.robots.some(robot => robot.hp > 0 && this.touchesBarrel(robot, barrel))) this.ignite(barrel);
     }
   }
 
-  private hitExplosives(robot: Robot): void {
+  private touchesBarrel(robot: Robot, barrel: Barrel): boolean {
+    return Math.abs(barrel.x - robot.x) <= BODY_HALF_WIDTH + 14 + BARREL_CONTACT_MARGIN &&
+      robot.y >= barrel.y - 34 - BARREL_CONTACT_MARGIN &&
+      robot.y - ROBOT_HEIGHT <= barrel.y + BARREL_CONTACT_MARGIN;
+  }
+
+  private hitExplosives(robot: Robot, moved = false): void {
+    if (robot.hp <= 0) return;
+    if (moved || robot.tumbling || Math.hypot(robot.vx, robot.vy) > .1) {
+      const barrel = this.barrels.find(item => this.touchesBarrel(robot, item));
+      if (barrel) this.ignite(barrel);
+    }
     if (Math.hypot(robot.vx, robot.vy) < CRASH_SPEED) return;
-    const barrel = this.barrels.find(item => Math.abs(item.x - robot.x) < 24 && Math.abs(item.y - robot.y) < 31);
-    if (barrel) this.ignite(barrel);
     const index = this.mines.findIndex(mine => Math.abs(mine.x - robot.x) < 21 && Math.abs(mine.y - robot.y) < 22);
     if (index >= 0 && robot.hp > 0) {
       const [mine] = this.mines.splice(index, 1);
@@ -876,8 +896,10 @@ export class Battle {
     }
   }
 
-  private stepRobot(robot: Robot): void {
+  private stepRobot(robot: Robot, walked: boolean): void {
     const startY = robot.y;
+    const startX = robot.x;
+    const moving = walked || robot.tumbling || Math.hypot(robot.vx, robot.vy) > .1;
     if (Math.abs(robot.vx) > 0.1) {
       if (!this.moveX(robot, robot.vx * STEP)) robot.vx *= robot.tumbling ? -.52 : 0;
       robot.vx *= this.grounded(robot) ? robot.tumbling ? .965 : .87 : robot.jumpSpeed ? 0.997 : 0.99;
@@ -890,7 +912,7 @@ export class Battle {
     if (!robot.tumbling) robot.spin *= .8;
     if (robot.y >= this.waterY) { this.drown(robot); return; }
     if (this.grounded(robot) && robot.vy >= 0) {
-      this.hitExplosives(robot);
+      this.hitExplosives(robot, moving || robot.x !== startX || robot.y !== startY);
       if (robot.hp > 0 && robot.vy >= 0) this.land(robot);
       return;
     }
@@ -904,7 +926,7 @@ export class Battle {
       if (this.collision(robot.x, y)) {
         if (robot.vy < 0) robot.vy = 0;
         else {
-          this.hitExplosives(robot);
+          this.hitExplosives(robot, moving || robot.x !== startX || robot.y !== startY);
           if (robot.hp > 0 && robot.vy >= 0) this.land(robot);
           return;
         }
@@ -913,7 +935,7 @@ export class Battle {
       robot.y = y;
     }
     if (robot.y >= this.waterY) this.drown(robot);
-    else this.hitExplosives(robot);
+    else this.hitExplosives(robot, moving || robot.x !== startX || robot.y !== startY);
   }
 
   private bumpUnits(robot: Robot): void {

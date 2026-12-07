@@ -242,3 +242,47 @@ it('keeps new biome props solid and preserves the previous generated layout', ()
   terrain.carve(x, y, 14);
   expect(terrain.solid(x, y)).toBe(false);
 });
+
+it('steps onto a 12 px ledge without climbing a taller wall', () => {
+  const base = ARENAS[0];
+  const arena = {
+    ...base,
+    horizon: [[0, 400], [base.width, 400]] as const,
+    spawn: [[155], [900]] as const,
+    regions: [
+      { material: 1, outline: [[192, 388], [260, 388], [260, 405], [192, 405]] },
+      { material: 1, outline: [[260, 368], [330, 368], [330, 405], [260, 405]] },
+    ] as NonNullable<typeof base.regions>,
+  };
+  const b = new Battle('local', arena, () => .5, 'normal', undefined, undefined, undefined, false);
+  b.moveDirection = 1;
+  advance(b, 1);
+  expect(b.active.x).toBeGreaterThan(220);
+  expect(b.active.x).toBeLessThan(260);
+  expect(b.active.y).toBe(388);
+});
+
+it.each([[252, 451], [214, 416]])('drains liquid when a crater opens its basin at %i,%i', (x, y) => {
+  const base = ARENAS[0];
+  const arena = {
+    ...base,
+    horizon: [[0, 400], [base.width, 400]] as const,
+    regions: [{ material: 0, outline: [[220, 398], [284, 398], [284, 440], [220, 440]] }] as NonNullable<typeof base.regions>,
+    hazards: [{ kind: 'lava', x: 220, y: 408, width: 64, depth: 32 }] as const,
+  };
+  const b = new Battle('local', arena);
+  expect(b.hazards.visiblePools(b)).toHaveLength(1);
+  b.terrain.carve(x, y, 22);
+  expect(b.hazards.visiblePools(b)).toHaveLength(0);
+});
+
+it.each(['walking', 'falling'] as const)('ignites a barrel on ordinary %s contact', motion => {
+  const base = ARENAS[0];
+  const arena = { ...base, horizon: [[0, 400], [base.width, 400]] as const, barrelSites: [210] };
+  const b = new Battle('local', arena, () => .5, 'normal', undefined, undefined, undefined, false);
+  if (motion === 'falling') Object.assign(b.active, { x: 210, y: 357, vy: 30 });
+  else b.moveDirection = 1;
+  advance(b, .25);
+  expect(b.barrels).toHaveLength(0);
+  expect(b.effects.some(effect => effect.type === 'blast' && effect.weapon === 'hammer')).toBe(true);
+});

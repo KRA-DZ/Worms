@@ -162,9 +162,10 @@ export class Field extends Phaser.Scene {
         .setOrigin(0.5, 126 / 128).setDepth(2);
       this.weapons.push(this.add.image(0, 0, weaponSprite('bolt')).setDepth(4).setDisplaySize(41, 20));
       const text = this.add.text(0, 0, '', {
-        fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: '#f5eee4',
-        stroke: '#211923', strokeThickness: 3,
+        fontFamily: '"Rubik", "Segoe UI", sans-serif', fontSize: '13px', fontStyle: 'bold',
+        color: '#fff8ed', stroke: '#111', strokeThickness: 3, resolution: 4,
       }).setOrigin(0.5).setDepth(4);
+      text.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
       this.health[index] = text;
       return sprite;
     });
@@ -447,6 +448,12 @@ export class Field extends Phaser.Scene {
       .setFlip(false, false).setAlpha(1).setVisible(true);
   }
 
+  private drawLabelPill(graphics: Phaser.GameObjects.Graphics, label: Phaser.GameObjects.Text): void {
+    graphics.fillStyle(0x17141c, .9)
+      .fillRoundedRect(label.x - label.width / 2 - 5, label.y - label.height / 2 - 2,
+        label.width + 10, label.height + 4, 8);
+  }
+
   private draw(time: number, dt = 0): void {
     const battle = this.displayBattle;
     if (this.drawnRevision !== battle.terrain.revision) {
@@ -509,8 +516,8 @@ export class Field extends Phaser.Scene {
         sprite.setPosition(robot.x, robot.y).setAlpha(.72).setRotation(0);
         const words = battle.lastWords(robot);
         if (words) {
-          if (label.text !== words) label.setText(words).setBackgroundColor('#352438').setPadding(6, 3);
-          label.setVisible(true).setPosition(robot.x, robot.y - 72);
+          label.setVisible(true).setText(words).setPosition(robot.x, robot.y - 73);
+          this.drawLabelPill(graphics, label);
         }
         return;
       }
@@ -570,8 +577,8 @@ export class Field extends Phaser.Scene {
       if (!this.battle) return;
       graphics.fillStyle(0x24212a, 0.9).fillRect(x - 21, y - 55, 42, 7);
       graphics.fillStyle(color).fillRect(x - 19, y - 53, Math.round(robot.hp * 0.38), 3);
-      if (label.style.backgroundColor === '#352438') label.setBackgroundColor('transparent').setPadding(0);
-      label.setText(`${this.nicknames[index]} · ${robot.hp}`).setPosition(x, y - 65);
+      label.setText(`${this.nicknames[index]} · ${robot.hp}`).setPosition(x, y - 66);
+      this.drawLabelPill(graphics, label);
       if (flying) {
         const nozzle = x - robot.facing * 12;
         const flame = y + 9 + Math.sin(time * .08) * 5;
@@ -581,7 +588,7 @@ export class Field extends Phaser.Scene {
         graphics.fillStyle(0xffb95c).fillRect(x - 19, y - 45, 38 * battle.jetpackFuel / JETPACK_FUEL, 2);
       }
       if (isActive) {
-        const top = y - 85 - (this.paused ? 0 : Math.round(Math.sin(time * 0.007) * 2));
+        const top = y - 88 - (this.paused ? 0 : Math.round(Math.sin(time * 0.007) * 2));
         this.overlay(SPRITES.turn, x, top, 5).setDisplaySize(16, 16);
       }
     });
@@ -638,15 +645,16 @@ export class Field extends Phaser.Scene {
       }
     }
 
-    for (const pool of [...(battle.arena.hazards ?? []), ...battle.hazards.puddles]) {
-      const color = pool.kind === 'acid' ? 0x97e433 : 0xff6a24;
-      graphics.fillStyle(color,.15).fillRoundedRect(pool.x-5,pool.y-5,pool.width+10,pool.depth+10,9);
-      graphics.fillStyle(color,.78).fillRoundedRect(pool.x,pool.y,pool.width,pool.depth,8);
-      for (let x=pool.x+5; x<pool.x+pool.width-3; x+=9) {
-        const wave = Math.sin(time*.008+x*.11);
-        const age = (time*.001+x*.021)%1;
-        graphics.fillStyle(pool.kind === 'acid' ? 0xe9ffab : 0xffe477,.75)
-          .fillRect(x,pool.y+wave*2,8,2).fillCircle(x,pool.y+14-age*26,1+age*2);
+    for (const { pool, strips } of battle.hazards.visiblePools(battle)) {
+      const acid = pool.kind === 'acid';
+      graphics.fillStyle(acid ? 0x97e433 : 0xff6a24, .83);
+      for (const strip of strips) graphics.fillRect(strip.x, strip.y, strip.width, strip.depth);
+      graphics.fillStyle(acid ? 0xe9ffab : 0xffe477, .76);
+      const surface = Math.ceil(pool.y / battle.arena.cellSize) * battle.arena.cellSize;
+      for (const strip of strips) {
+        if (strip.y !== surface) continue;
+        const wave = 1 + Math.sin(time * .008 + strip.x * .11);
+        graphics.fillRect(strip.x, strip.y + wave, strip.width, 2);
       }
     }
     for (const droplet of battle.hazards.droplets) {
