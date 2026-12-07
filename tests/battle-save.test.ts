@@ -51,7 +51,7 @@ it('keeps new field items and supply ammunition, and reads saves from the previo
   }));
   const slot = new MatchSlot(storage);
   const restored = slot.read()!;
-  expect(restored.ammo[0]).toEqual({ bolt: Infinity, slag: 2, hammer: 0, magnet: 1, mine: 1, air: 1, toaster: 1, cluster: 2, frost: 1, scarab: 1, prism: 1, stamp: 1, bat: 3, drill: 3, jetpack: 2, prod: Infinity });
+  expect(restored.ammo[0]).toEqual({ bolt: Infinity, slag: 2, hammer: 0, magnet: 1, mine: 1, air: 1, toaster: 1, cluster: 2, frost: 1, scarab: 1, prism: 1, stamp: 1, bat: 3, drill: 3, jetpack: 2, homing: 2, boomerang: 2, flame: 2, teleport: 2, rope: 2, prod: Infinity });
   expect(restored.mines).toEqual([]);
   restored.mines.push({ x: 490, y: 352, armsAt: 2 });
   restored.supplies.push({ x: 410, y: 123, kind: 'ammo', weapon: 'air' });

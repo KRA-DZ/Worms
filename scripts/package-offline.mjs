@@ -20,6 +20,11 @@ const assets = Object.fromEntries(await Promise.all(
     }),
 ));
 
+for (const file of await readdir(resolve(dist,'textures'))) {
+  const bytes=await readFile(resolve(dist,'textures',file));
+  assets['textures/'+file]='data:image/png;base64,'+bytes.toString('base64');
+}
+
 function embeddedUrl(filename) {
   if (!Object.hasOwn(assets, filename)) throw new Error(`Missing offline asset: ${filename}`);
   return assets[filename];
@@ -53,7 +58,8 @@ html = html.replace(scripts[0][0], () => (
   `<script type="module">\n${safeScript(script)}\n</script>`
 ));
 html = html.replace(styles[0][0], () => `<style>\n${css}\n</style>`);
-html = html.replace('</head>', () => `<script type="text/plain" id="russo-one-license">\n${safeScript(license)}</script>\n</head>`);
+const rubikLicense=await readFile(resolve(dist,'assets','Rubik-OFL.txt'),'utf8');
+html = html.replace('</head>', () => `<script type="text/plain" id="russo-one-license">\n${safeScript(license+'\n'+rubikLicense)}</script>\n</head>`);
 
 await mkdir(output, { recursive: true });
 await writeFile(resolve(output, 'index.html'), html);

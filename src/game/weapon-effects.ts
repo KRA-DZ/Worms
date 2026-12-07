@@ -12,6 +12,21 @@ export function drawShot(
   const { x, y, vx, vy, weapon, age } = shot;
   const color = WEAPONS[weapon].color;
   const accent = accents[weapon];
+  if (weapon === 'flame') {
+    for (let i=0;i<trail.length;i++) {
+      const t=i/trail.length;
+      graphics.fillStyle(i%2?0xff8c32:0xffdf75,.5+t*.4).fillCircle(trail[i].x,trail[i].y+Math.sin(age*60+i)*4,4+8*t);
+    }
+    sprite.setVisible(false);
+    return;
+  }
+  if (weapon === 'boomerang') {
+    sprite.setVisible(false);
+    const angle=age*20, tip=(offset:number)=>({x:x+16*Math.cos(angle+offset),y:y+16*Math.sin(angle+offset)});
+    graphics.lineStyle(7,0x493243).lineBetween(tip(0).x,tip(0).y,x,y).lineBetween(x,y,tip(1.6).x,tip(1.6).y);
+    graphics.lineStyle(4,0xffc15b).lineBetween(tip(0).x,tip(0).y,x,y).lineBetween(x,y,tip(1.6).x,tip(1.6).y);
+    return;
+  }
   if (weapon === 'prism') {
     graphics.lineStyle(12, color, 0.35).lineBetween(origin.x, origin.y, x, y);
     graphics.lineStyle(3, accent, 0.92).lineBetween(origin.x, origin.y, x, y);

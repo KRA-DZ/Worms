@@ -13,16 +13,17 @@ export function jetpackVelocity(vx: number, vy: number, input: Point): Point {
 const GRAVITY = 460;
 
 export interface Point { x: number; y: number }
-export interface Target extends Point { id: number; hp: number }
-export interface Aim { angle: number; power: number; direction: Direction; fuse?: number }
+export interface Target extends Point { id: number; hp: number; team?: number }
+export interface Aim { angle: number; power: number; direction: Direction; target?: Point; fuse?: number }
 
 export interface Shot extends Point {
   vx: number;
   vy: number;
   weapon: WeaponId;
-  shooter: number;
+  shooter: number; arcDirection?: Direction; target?: Point;
   age: number;
   bounced: boolean;
+  pulses?: number;
   fuse?: number;
 }
 
@@ -47,10 +48,11 @@ export function launch(robot: Target, aim: Aim, weapon: WeaponId, width: number)
     vx: overhead ? 0 : (crawler ? 1 : Math.cos(angle)) * speed * aim.direction,
     vy: overhead ? WEAPONS[weapon].speed : crawler ? 0 : -Math.sin(angle) * speed,
     age: 0,
-    bounced: false,
+    bounced: false, pulses: weapon === 'flame' ? 3 : undefined,
     fuse: acceptsFuse(weapon) ? aim.fuse : undefined,
     weapon,
-    shooter: robot.id,
+    arcDirection: weapon === 'boomerang' ? -aim.direction as Direction : undefined,
+    shooter: robot.id, target: weapon === 'homing' ? aim.target : undefined,
   };
 }
 
@@ -60,10 +62,27 @@ export function advanceShot(shot: Shot, terrain: Terrain, robots: readonly Targe
   const fuse = shot.fuse ?? weapon.fuse;
   shot.age += STEP;
   if (shot.weapon === 'scarab') {
+    const owner = robots.find(unit => unit.id === shot.shooter);
+    const enemy = robots.filter(unit => unit.hp > 0 && unit.id !== shot.shooter && unit.team !== owner?.team)
+      .sort((a,b) => Math.hypot(a.x-shot.x,a.y-shot.y)-Math.hypot(b.x-shot.x,b.y-shot.y))[0];
+    if (enemy) shot.vx = (Math.sign(enemy.x-shot.x) || 1) * Math.max(100, Math.abs(shot.vx));
     const result = advanceScarab(shot, terrain, robots);
     return hitObject?.(shot) ? 'impact' : result;
   }
   if ((timedGrenade || shot.weapon === 'frost') && shot.age + 1e-9 >= fuse) return 'impact';
+  if ((shot.weapon === 'homing' && shot.target && shot.age > .12) || shot.weapon === 'boomerang') {
+    const speed = Math.hypot(shot.vx, shot.vy);
+    const heading = Math.atan2(shot.vy, shot.vx);
+    let turn = STEP * Math.PI * 1.15;
+    if (shot.weapon === 'homing' && shot.target) {
+      const dx = shot.target.x-shot.x, dy = shot.target.y-shot.y;
+      if (Math.hypot(dx,dy) < 9) return 'impact';
+      const difference = Math.atan2(dy,dx)-heading;
+      turn = Math.max(-turn,Math.min(turn,Math.atan2(Math.sin(difference),Math.cos(difference))));
+    } else turn *= shot.arcDirection ?? -1;
+    shot.vx = speed*Math.cos(heading+turn);
+    shot.vy = speed*Math.sin(heading+turn);
+  }
   shot.vx += wind * weapon.wind * STEP;
   shot.vy += GRAVITY * weapon.gravity * STEP;
   const startX = shot.x;
@@ -114,7 +133,7 @@ export function advanceShot(shot: Shot, terrain: Terrain, robots: readonly Targe
     }
   }
 
-  return shot.age >= fuse ? (shot.weapon === 'slag' ? 'impact' : 'miss') : 'flying';
+  return shot.age >= fuse ? (shot.weapon === 'slag' || shot.weapon === 'flame' ? 'impact' : 'miss') : 'flying';
 }
 
 function advanceScarab(shot: Shot, terrain: Terrain, robots: readonly Target[]): ShotResult {

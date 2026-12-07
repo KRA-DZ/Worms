@@ -1,3 +1,4 @@
+import { landscapeBiome } from './landscape-arenas';
 import { Battle, type Robot } from './battle';
 import { STEP, launch, predict, type Aim, type Point } from './ballistics';
 import { CHARACTER_IDS, type CharacterId } from './characters';
@@ -24,7 +25,7 @@ export class AttractBattle {
     const barrelSites = [421, 695, 282, 830];
     const scrapyard = arena.id === 'scrap-yard';
     const spawn: Arena['spawn'] = scrapyard ? [[344, 186, 480, 102], [714, 925, 628, 1018]] : setup.spawn;
-    this.battle = new Battle('local', { ...setup, spawn, barrelSites }, random, 'easy', undefined, 7, 300, false);
+    this.battle = new Battle('local', { ...setup, biome: landscapeBiome(setup), spawn, barrelSites }, random, 'easy', undefined, 7, 300, false);
     this.cast = this.battle.robots.map((_, index) => CHARACTER_IDS[(castOffset + index) % CHARACTER_IDS.length]);
     if (scrapyard) {
       // Open a channel to the water while keeping both ledges within jumping distance.

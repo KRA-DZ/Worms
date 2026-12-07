@@ -106,10 +106,10 @@ const weaponButtons = Object.fromEntries(WEAPON_IDS.map((id, index) => {
 })) as Record<WeaponId, HTMLButtonElement>;
 const categories: [string, WeaponId[]][] = [
   ['Взрывчатка', ['slag','mine','cluster','frost','scarab']],
-  ['Огнестрел', ['bolt','prism','magnet','toaster','hammer']],
-  ['Ближний бой', ['prod','bat']],
+  ['Огнестрел', ['bolt','prism','magnet','toaster','hammer','homing','flame']],
+  ['Ближний бой', ['prod','bat','boomerang']],
   ['Авиаудары', ['air','stamp']],
-  ['Инструменты', ['drill', 'jetpack']],
+  ['Инструменты', ['drill', 'jetpack','rope','teleport']],
 ];
 let inspected: WeaponId | null = null;
 for (const [name, ids] of categories) {
@@ -131,6 +131,8 @@ for (const [name, ids] of categories) {
 function describeWeapon(b: Battle,id: WeaponId): void {
   byId('inventory-name').textContent = WEAPONS[id].name;
   byId('inventory-hint').textContent = WEAPONS[id].hint;
+  const spec=WEAPONS[id];
+  byId('inventory-stats').textContent='Урон '+spec.damage+'  ·  Радиус '+spec.radius+' px  ·  Ветер '+(spec.wind ? '×'+spec.wind : '—');
   const count = b.ammo[b.activeTeam][id];
   byId('inventory-count').textContent = Number.isFinite(count) ? `×${count}` : '∞';
 }
@@ -178,8 +180,8 @@ new Phaser.Game({
   height: firstArena.height,
   backgroundColor: firstArena.palette.air,
   scale: { mode: Phaser.Scale.RESIZE },
-  pixelArt: true,
-  antialias: false,
+  pixelArt: false,
+  antialias: true,
   fps: { smoothStep: false },
   input: { keyboard: false, gamepad: false },
   audio: { noAudio: true },
@@ -281,7 +283,7 @@ function checkpoint(battle: Battle, force = false): void {
 }
 
 function handoff(battle: Battle): void {
-  if (battle.mode !== 'local') return;
+  if (battle.mode !== 'local' || battle.phase!=='aim') return;
   const team = TEAMS[battle.activeTeam];
   showDialog('handoff', `Ход команды «${team.name}»`, `
     <p>Передай управление игроку этой команды. Таймер начнётся после подтверждения.</p>
@@ -391,7 +393,7 @@ function updateBattle(battle: Battle): void {
     byId(color + '-fill').style.width = `${100 * health / bar.max}%`;
   }
   byId('turn-clock').textContent = String(Math.ceil(battle.remaining)).padStart(2, '0');
-  byId('turn-clock').classList.toggle('urgent', battle.phase === 'aim' && battle.remaining <= 7);
+  byId('turn-clock').classList.toggle('urgent', battle.phase === 'aim' && battle.remaining <= 5);
   const caption = battle.phase === 'aim' ? ai ? 'Ход ИИ' : `Ход ${battle.turn} · ${team.name}` : battle.status;
   byId('turn-label').textContent = caption;
   turnCaption.style.setProperty('--team', team.color);
@@ -726,6 +728,11 @@ window.addEventListener('keydown', event => {
   if (event.shiftKey && event.code.startsWith('Arrow')) {
     event.preventDefault();
     field.inspect(event.code==='ArrowLeft'?80:event.code==='ArrowRight'?-80:0,event.code==='ArrowUp'?80:event.code==='ArrowDown'?-80:0);
+    return;
+  }
+  if (battle.rope && event.code==='Space' && field.playerCanMove) {
+    event.preventDefault();
+    if (!event.repeat) battle.releaseRope();
     return;
   }
   if (battle.jetpackFuel && field.playerCanMove && (event.code === 'Space' || flightCodes.includes(event.code))) {

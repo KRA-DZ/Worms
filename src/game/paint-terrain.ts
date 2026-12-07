@@ -1,12 +1,14 @@
+import {paintTile} from './biome-art';
 import type { Terrain } from './terrain';
 
 type GridRect = { left:number; top:number; right:number; bottom:number };
 
-export function paintTerrain(context: CanvasRenderingContext2D, terrain: Terrain, bounds?: GridRect): void {
+export function paintTerrain(context: CanvasRenderingContext2D, terrain: Terrain, bounds?: GridRect, pattern?: CanvasPattern | null): void {
   const { columns, rows, arena } = terrain;
   const { palette, cellSize } = arena;
   const rect = bounds ?? {left:0,top:0,right:columns,bottom:rows};
   context.clearRect(rect.left*cellSize,rect.top*cellSize,(rect.right-rect.left)*cellSize,(rect.bottom-rect.top)*cellSize);
+  if (pattern) { paintTile(context,terrain,rect,pattern); return; }
   if (arena.biome) {
     paintBiome(context, terrain, rect);
     return;

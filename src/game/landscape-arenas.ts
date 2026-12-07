@@ -117,14 +117,18 @@ const BIOME_PALETTES: Record<NonNullable<Arena['biome']>, Arena['palette']> = {
     steel: ['#ba8a63', '#d0a578', '#a16f4f', '#dfb185'], seam: '#7a503c' },
 };
 
+export function landscapeBiome(base: Arena) {
+  return base.landscape === 'islands' ? 'meadow' : base.landscape === 'citadel' ? 'cavern' :
+    base.id === 'dry-dock' ? 'ruins' : 'industrial';
+}
+
 export function expandLandscape(base: Arena): Arena {
   const width = 2800;
   const height = 1400;
   const scaleX = width / base.width;
   const scaleY = height / base.height;
   const mapX = (x: number) => Math.round(x * scaleX);
-  const biome = base.landscape === 'islands' ? 'meadow' : base.landscape === 'citadel' ? 'cavern' :
-    base.id === 'dry-dock' ? 'ruins' : 'industrial';
+  const biome = landscapeBiome(base);
   const regions: TerrainRegion[] = (base.regions ?? []).map(({ material, outline }) => ({
     material, outline: outline.map(([x, y]) => [mapX(x), y * scaleY]),
   }));

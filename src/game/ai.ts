@@ -8,7 +8,7 @@ interface Choice {
   weapon: WeaponId;
   score: number;
 }
-const scarcity: Record<WeaponId, number> = { prod: 0, bat: 4, drill: 5, jetpack: 0, bolt: 0, slag: 10, hammer: 17, magnet: 7, mine: 9, air: 23, toaster: 15, cluster: 15, frost: 12, scarab: 12, prism: 19, stamp: 26 };
+const scarcity: Record<WeaponId, number> = { homing: 8, boomerang: 4, flame: 6, rope: 0, teleport: 0, prod: 0, bat: 4, drill: 5, jetpack: 0, bolt: 0, slag: 10, hammer: 17, magnet: 7, mine: 9, air: 23, toaster: 15, cluster: 15, frost: 12, scarab: 12, prism: 19, stamp: 26 };
 
 export function chooseShot(battle: Battle): Choice {
   const shooter = battle.active;
@@ -44,7 +44,7 @@ export function chooseShot(battle: Battle): Choice {
   }
   for (const direction of directions) {
     for (const weapon of WEAPON_IDS) {
-      if (weapon === 'prod' || weapon === 'drill' || weapon === 'jetpack' || weapon === 'bat') continue;
+      if (weapon === 'rope' || weapon === 'teleport' || weapon === 'homing' || weapon === 'prod' || weapon === 'drill' || weapon === 'jetpack' || weapon === 'bat') continue;
       if (targetsFromAbove(weapon) || battle.ammo[shooter.team][weapon] === 0) continue;
       const maxAngle = weapon === 'scarab' ? 5 : 82;
       for (let angle = weapon === 'scarab' ? 5 : enemies.some(enemy => enemy.y > shooter.y + 48) ? -85 : 0; angle <= maxAngle; angle += difficulty.angleStep) {

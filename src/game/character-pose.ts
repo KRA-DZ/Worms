@@ -2,6 +2,8 @@ import type { Robot } from './battle';
 import type { Terrain } from './terrain';
 
 export class CharacterPose {
+  private clock = 0;
+  private lastVy = 0;
   private ground = true;
   private stride = 0;
   private slope = 0;
@@ -27,6 +29,10 @@ export class CharacterPose {
   }
 
   update(robot: Robot, terrain: Terrain, walking: boolean, dt: number) {
+    this.clock+=dt;
+    const hurt=robot.hp<this.hp;
+    const hardLanding=this.lastVy>350 && robot.vy<=0;
+    this.lastVy=robot.vy;
     const grounded = robot.vy === 0;
     const distance = Math.abs(robot.x - this.x);
     const step = walking && grounded && distance > 0.01;
@@ -50,7 +56,7 @@ export class CharacterPose {
       this.spin = Math.atan2(Math.sin(this.spin), Math.cos(this.spin)) * (1 - blend);
     }
     const anticipation = this.takeoff / 0.08;
-    const stretch = grounded ? -this.squash : (1 - anticipation) * Math.min(.13, Math.abs(robot.vy) / 1600) - .18 * anticipation;
+    const stretch = grounded ? -this.squash+.021*Math.sin(this.clock*3+robot.id) : (1 - anticipation) * Math.min(.13, Math.abs(robot.vy) / 1600) - .18 * anticipation;
     if (grounded) this.y = robot.y;
     const y = robot.y + (this.y - robot.y) * anticipation - (step ? Math.abs(Math.sin(this.stride)) * 2.5 : 0);
     this.x = robot.x;
@@ -60,7 +66,7 @@ export class CharacterPose {
     this.takeoff = Math.max(0, this.takeoff - dt);
     this.hit = Math.max(0, this.hit - dt);
     return {
-      y, rotation: this.slope + this.spin + (step ? Math.sin(this.stride) * Math.PI / 36 : 0),
+      hurt, hardLanding, blink:(this.clock+robot.id*.71)%3.9<.105, stride:this.stride, y, rotation: this.slope + this.spin + (step ? Math.sin(this.stride) * Math.PI / 22.5 : 0),
       sx: .4 * this.facing * (1 - stretch), sy: .4 * (1 + stretch),
       flash: this.hit > 0 && Math.floor(this.hit * 18) % 2 === 1,
     };

@@ -37,6 +37,8 @@ export interface Robot extends Point {
   hp: number;
   vx: number;
   vy: number;
+  frozen?: boolean;
+  burning?: number;
   jumpSpeed?: number;
   fallStartY?: number;
   turnDamage?: number;
@@ -65,6 +67,7 @@ export interface BattleCheckpoint {
   matchSeconds?: number;
   matchRemaining?: number;
   waterRise?: number;
+  rope?: Point & { length: number };
   jetpackFuel?: number;
   nextSupplyTurn?: number;
   layoutSeed?: number;
@@ -135,6 +138,7 @@ export class Battle {
   retreat = 0;
   drillTime = 0;
   drillSteps = 0;
+  rope?: Point & { length: number };
   inventoryOpen = false;
   private blastPause = 0;
   fuel = MOVE_BUDGET;
@@ -202,7 +206,7 @@ export class Battle {
   checkpoint(): BattleCheckpoint | null {
     if (this.phase === 'finished') return null;
     return {
-      version: 1,
+      version: 1, rope: this.rope && { ...this.rope },
       hazards: {clock:this.hazards.clock,droplets:this.hazards.droplets.map(d=>({...d})),puddles:this.hazards.puddles.map(p=>({...p}))},
       damagePause: this.damagePause || undefined,
       barrels: this.barrels.map(b => ({...b})), layoutVersion:this.arena.layoutVersion,
@@ -238,6 +242,7 @@ export class Battle {
 
   static resume(checkpoint: BattleCheckpoint, arena: Arena, random = Math.random): Battle {
     const battle = new Battle(checkpoint.mode, arena, random, checkpoint.difficulty, restoreStyles(checkpoint.teamStyles), checkpoint.turnSeconds, checkpoint.matchSeconds, false);
+    battle.rope = checkpoint.rope && { ...checkpoint.rope };
     battle.retreat = checkpoint.retreat ?? 0;
     battle.damagePause = checkpoint.damagePause ?? 0;
     battle.blastPause = checkpoint.blastPause ?? 0;
@@ -287,6 +292,7 @@ export class Battle {
 
   setAim(change: Partial<Aim>): void {
     if (this.phase !== 'aim') return;
+    if (change.target) this.aim.target = { ...change.target };
     if (change.fuse !== undefined) this.aim.fuse = Math.min(5, Math.max(1, Math.round(change.fuse)));
     if (change.angle !== undefined) this.aim.angle = Math.max(-85, Math.min(90, change.angle));
     if (change.power !== undefined) this.aim.power = Math.max(10, Math.min(100, change.power));
@@ -298,16 +304,17 @@ export class Battle {
 
   select(weapon: WeaponId): void {
     if (!this.canAim || this.ammo[this.activeTeam][weapon] <= 0) return;
+    if (weapon !== this.weapon) delete this.aim.target;
     this.weapon = weapon;
     this.setAim({ angle: this.aim.angle });
   }
 
   get canAim(): boolean {
-    return this.phase === 'aim' && this.active.hp > 0 && !this.jetpackFuel && !this.hasPendingDeaths();
+    return !this.rope && !this.active.frozen && this.phase === 'aim' && this.active.hp > 0 && !this.jetpackFuel && !this.hasPendingDeaths();
   }
 
   get canMove(): boolean {
-    return !this.hasPendingDeaths() && this.active.hp > 0 && !this.inventoryOpen && (this.phase === 'aim' || this.retreat > 0);
+    return !this.active.frozen && !this.hasPendingDeaths() && this.active.hp > 0 && !this.inventoryOpen && (this.phase === 'aim' || this.retreat > 0);
   }
 
   get suddenDeath(): boolean { return this.matchRemaining === 0; }
@@ -384,7 +391,37 @@ export class Battle {
 
   fire(): boolean {
     if (!this.canAim || this.inventoryOpen || this.ammo[this.activeTeam][this.weapon] <= 0) return false;
+    const target = this.aim.target;
+    if (this.weapon === 'homing' && !target) return false;
+    if (this.weapon === 'rope') {
+      if (!target) return false;
+      const dx = target.x-this.active.x, dy = target.y-(this.active.y-22);
+      const distance = Math.hypot(dx,dy);
+      for (let length=12; length<=Math.min(distance+4,420); length+=3) {
+        const x=this.active.x+dx/distance*length, y=this.active.y-22+dy/distance*length;
+        if (!this.terrain.solid(x,y)) continue;
+        this.rope={x,y,length};
+        this.active.vy=-105;
+        this.active.vx=this.active.facing*95;
+        break;
+      }
+      if (!this.rope) return false;
+    }
+    if (this.weapon === 'teleport') {
+      if (!target || target.x<14 || target.x>this.arena.width-14 || target.y<0) return false;
+      const y=this.terrain.surface(target.x,target.y);
+      if (y>=this.waterY || this.collision(target.x,y) ||
+        this.robots.some(unit=>unit!==this.active && unit.hp && Math.abs(unit.x-target.x)<22 && Math.abs(unit.y-y)<44)) return false;
+      this.effects.push({type:'supply', x:this.active.x,y:this.active.y,text:'✦'});
+      Object.assign(this.active,{x:target.x,y,vx:0,vy:0,fallStartY:y});
+      this.effects.push({type:'supply',x:target.x,y,text:'✦'});
+    }
     this.ammo[this.activeTeam][this.weapon]--;
+    if (this.weapon === 'rope' || this.weapon === 'teleport') {
+      this.weapon='bolt';
+      delete this.aim.target;
+      return true;
+    }
     if (this.weapon === 'jetpack') {
       this.ammo[this.activeTeam === 0 ? 1 : 0].jetpack = this.ammo[this.activeTeam].jetpack;
       this.jetpackFuel = JETPACK_FUEL;
@@ -417,6 +454,29 @@ export class Battle {
     this.status = targetsFromAbove(this.weapon) ? 'Удар сверху' : this.weapon === 'scarab' ? 'Скарабей на подходе' : 'Снаряд в полёте';
     this.effects.push({ type: 'shot' });
     return true;
+  }
+
+  releaseRope(): void {
+    this.rope = undefined;
+  }
+
+  private swing(robot: Robot): void {
+    const anchor=this.rope!;
+    if (!this.terrain.solid(anchor.x,anchor.y)) { this.releaseRope(); return; }
+    robot.vx=Math.max(-410,Math.min(410,robot.vx+this.moveDirection*360*STEP));
+    robot.vy+=GRAVITY*STEP;
+    const dx=robot.x+robot.vx*STEP-anchor.x, dy=robot.y-22+robot.vy*STEP-anchor.y;
+    const distance=Math.hypot(dx,dy);
+    const scale=Math.min(1,anchor.length/Math.max(1,distance));
+    const x=Math.max(12,Math.min(this.arena.width-12,anchor.x+dx*scale)), y=anchor.y+dy*scale+22;
+    if (!this.collision(x,robot.y)) robot.x=x; else robot.vx=0;
+    if (!this.collision(robot.x,y)) robot.y=y; else robot.vy=0;
+    if (scale<1) {
+      const radial=(robot.vx*dx+robot.vy*dy)/(distance*distance);
+      robot.vx-=dx*radial; robot.vy-=dy*radial;
+    }
+    this.hitExplosives(robot,true);
+    if (robot.y>=this.waterY) this.drown(robot);
   }
 
   private strike(weapon: 'prod' | 'bat'): void {
@@ -484,7 +544,7 @@ export class Battle {
     this.tryJump();
     this.jumpBufferTimer = this.canMove ? Math.max(0,this.jumpBufferTimer-STEP) : 0;
     let walked = false;
-    if (!this.jetpackFuel && this.canMove && !this.active.tumbling && this.moveDirection !== 0) {
+    if (!this.rope && !this.jetpackFuel && this.canMove && !this.active.tumbling && this.moveDirection !== 0) {
       const distance = 116 * STEP;
       this.active.facing = this.moveDirection;
       if (this.phase === 'aim') this.setAim({ direction: this.moveDirection });
@@ -492,6 +552,14 @@ export class Battle {
     }
     for (const robot of this.robots) {
       if (robot.hp <= 0 || (this.phase === 'drilling' && robot === this.active)) continue;
+      if (robot.burning) {
+        const before=Math.ceil(robot.burning);
+        robot.burning=Math.max(0,robot.burning-STEP);
+        if (Math.ceil(robot.burning)<before) this.damageRobot(robot,4);
+        if (!robot.hp) continue;
+      }
+      if (robot.frozen) continue;
+      if (robot === this.active && this.rope) { this.swing(robot); continue; }
       if (robot === this.active && this.jetpackFuel > 0) {
         if (robot.tumbling) this.cancelJetpack();
         else {
@@ -544,6 +612,13 @@ export class Battle {
           const origin = weapon === 'prism'
             ? launch(this.active, this.aim, weapon, this.arena.width)
             : this.projectile;
+          if (weapon === 'flame' && shot.pulses) {
+            this.explode(shot,weapon,origin,.55);
+            this.projectile=launch(this.active,this.aim,weapon,this.arena.width);
+            this.projectile.pulses=shot.pulses-1;
+            return;
+          }
+          if (weapon === 'flame') this.hazards.burst(shot.x,shot.y,'lava');
           if (weapon === 'cluster' || weapon === 'toaster' || weapon === 'air') {
             this.hazards.burst(shot.x,shot.y,weapon === 'cluster' ? 'fragment' : weapon === 'air' ? 'lava' : 'acid');
             this.explode(shot,weapon,origin);
@@ -557,7 +632,7 @@ export class Battle {
       }
     } else if (this.phase === 'settling' && this.retreat === 0 && !this.hazards.droplets.length && !this.mines.some(mine => mine.fuse !== undefined) && !this.hasPendingDeaths()) {
       this.settlingTime = Math.min(8, this.settlingTime + STEP);
-      const moving = this.robots.some(robot => robot.hp > 0 && (Math.abs(robot.vx) >= 5 || Math.abs(robot.vy) >= 5 || !this.grounded(robot))) ||
+      const moving = this.robots.some(robot => robot.hp > 0 && !robot.frozen && (Math.abs(robot.vx) >= 5 || Math.abs(robot.vy) >= 5 || !this.grounded(robot))) ||
         this.barrels.some(barrel => barrel.vx || barrel.vy);
       const atRest = !moving;
       this.settledFor = atRest ? this.settledFor + STEP : 0;
@@ -569,6 +644,7 @@ export class Battle {
   }
 
   private settle(status: string): void {
+    this.releaseRope();
     this.cancelJetpack();
     this.projectile = null;
     if (!this.retreat) this.moveDirection = 0;
@@ -598,10 +674,14 @@ export class Battle {
       this.damageRobot(robot, damage);
       if (robot === this.active) this.interruptMovement();
       if (weapon === 'frost') {
+        robot.frozen = robot.team !== this.activeTeam && robot.hp > 0;
+        robot.burning = 0;
         robot.vx = 0;
         robot.vy = 0;
         robot.tumbling = false;
       } else {
+        robot.frozen = false;
+        if (weapon === 'flame') robot.burning=3;
         robot.tumbling = true;
         const side = robot.x >= point.x ? 1 : -1;
         robot.vx = pulling ? -side * (120 + damage * 4.4) : side * (105 + damage * 4.1);
@@ -776,6 +856,11 @@ export class Battle {
     this.moveDirection = 0;
     this.status = '';
     this.rollWind();
+    if (next.frozen) {
+      next.frozen=false;
+      this.settle('Заморозка · ход пропущен');
+      this.effects.push({type:'supply',x:next.x,y:next.y,text:'Оттаиваю!'});
+    }
     if (this.turn >= this.nextSupplyTurn) {
       this.dropSupply();
       this.nextSupplyTurn = this.turn + this.supplyInterval();
@@ -944,6 +1029,7 @@ export class Battle {
       const dx = other.x-robot.x;
       const overlap = 18-Math.abs(dx);
       if (overlap <= 0) continue;
+      if (other.frozen) { robot.vx *= -.25; continue; }
       const side = Math.sign(dx) || (robot.id < other.id ? 1 : -1);
       const closing = side*(robot.vx-other.vx);
       const toward = robot === this.active && this.canMove && this.moveDirection === side;

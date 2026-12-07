@@ -41,11 +41,67 @@ export class SkyLayers {
       sky.context.drawImage(source,night ? x+radius*2.1 : x-radius*1.1,y,1,2*radius,x,y,2*radius,2*radius);
       sky.context.restore(); sky.refresh(); light.refresh();
     }
-    back.setTexture(skyKey);
+    if (arena.biome) {
+      const key='painted-sky-'+arena.biome;
+      if (!this.scene.textures.exists(key)) {
+        const texture=this.scene.textures.createCanvas(key,1024,512)!;
+        const c=texture.context;
+        const tones={meadow:['#3189ba','#99e4eb','#ecedbb'],industrial:['#655483','#ef977c','#ffd58c'],
+          ruins:['#6d9fc6','#f5cd9f','#ffd188'],cavern:['#211c50','#68538c','#8ec2be']}[arena.biome];
+        const gradient=c.createLinearGradient(0,0,0,512);
+        tones.forEach((tone,i)=>gradient.addColorStop(i*.5,tone));
+        c.fillStyle=gradient;c.fillRect(0,0,1024,512);
+        if (arena.biome==='cavern') for (let i=0;i<130;i++) {
+          c.fillStyle=i%3?'#ece2ffaa':'#c3fff8';
+          c.beginPath();c.arc(i*173%1024,i*i*11%290,i%4===0?1.5:.7,0,Math.PI*2);c.fill();
+        }
+        for (let layer=0;layer<2;layer++) {
+          c.fillStyle=layer?'#40527436':'#6d749433';
+          c.beginPath();c.moveTo(0,512);
+          for (let x=0;x<=1040;x+=16) c.lineTo(x,290+layer*52+Math.sin(x*.014+layer*2)*34+Math.cos(x*.033)*14);
+          c.lineTo(1024,512);c.fill();
+        }
+        texture.refresh();
+      }
+      back.setTexture(key);
+    } else back.setTexture(skyKey);
     this.luminary.setTexture(lightKey).setDisplaySize(2*radius/source.width*arena.width*1.35,
       2*radius/source.height*arena.height*1.35);
 
+    if (arena.biome) {
+      const night=arena.biome==='cavern', key=night?'pearl-moon':'amber-sun';
+      if (!this.scene.textures.exists(key)) {
+        const disc=this.scene.textures.createCanvas(key,160,160)!;
+        const c=disc.context, halo=c.createRadialGradient(80,80,40,80,80,80);
+        halo.addColorStop(0,night?'#c2bbff88':'#fff4c599');halo.addColorStop(1,'transparent');
+        c.fillStyle=halo;c.fillRect(0,0,160,160);
+        c.fillStyle=night?'#e7e1ff':'#fff8c6';c.beginPath();c.arc(80,80,42,0,Math.PI*2);c.fill();
+        if (night) for (const [x,y,r] of [[62,60,8],[96,74,6],[82,103,10]]) {
+          c.fillStyle='#cec8ef';c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill();
+        }
+        disc.refresh();
+      }
+      this.lightX=.68;this.lightY=.25;
+      this.luminary.setTexture(key).setDisplaySize(arena.height*.26,arena.height*.26);
+    }
+
     const city = this.skyline.clear(), rig = this.cranes.clear();
+    if (arena.biome && arena.biome!=='industrial') {
+      const magic=arena.biome==='cavern', temple=arena.biome==='ruins';
+      const tint=magic?0x635082:temple?0xb5916e:0x688f99;
+      for (let i=0;i<13;i++) {
+        const x=i*arena.width/11-100, y=arena.height*(.4+Math.sin(i*17)*.09);
+        city.fillStyle(tint,.48).fillTriangle(x-220,arena.height*.85,x,y,x+250,arena.height*.85);
+        if (temple) {
+          rig.fillStyle(0x9b795e,.5).fillRect(x-21,y+65,42,110).fillRect(x-28,y+58,56,11);
+        } else {
+          rig.fillStyle(magic?0x544366:0x657a83,.58).fillTriangle(x-65,y+57,x+74,y+54,x+12,y+108);
+          rig.fillStyle(magic?0x8dbdc7:0x9db98a,.72).fillEllipse(x+4,y+55,138,13);
+          rig.fillStyle(0xa6e7ea,.36).fillRect(x+32,y+57,7,90+i%3*22);
+        }
+      }
+      return;
+    }
     if (arena.landscape) return;
     const horizon = arena.height * .76;
     for (let i = 0; i < arena.width / 36; i++) {
@@ -81,9 +137,9 @@ export class SkyLayers {
     for(let i=0;i<7;i++){
       const left = ((i*273 + time*(.004+i*.0004)) % (arena.width+180))-90;
       const top = arena.height*(.16+(i%4)*.067);
-      const shape = [[-46,3],[-32,0],[-24,0],[-19,-4],[-8,-4],[-3,-9],[8,-9],[14,-5],[25,-5],[30,-1],[40,0],[46,3]];
-      g.fillStyle(arena.background === 'shipyard' ? 0x86c1cb : 0xffc19b,.24)
-        .fillPoints(shape.map(([dx,dy]) => ({x:left+dx,y:top+dy})),true);
+      const tint=arena.biome==='cavern'?0xafa6d9:0xfff1de;
+      g.fillStyle(tint,.32).fillEllipse(left,top,105,19)
+        .fillEllipse(left-19,top-5,49,22).fillEllipse(left+9,top-10,46,29);
 
     }
     if (!arena.landscape) for(let i=0;i<10;i++){

@@ -2,7 +2,7 @@ import { industrialArenaV2 } from './industrial-arena-v2';
 import { legacyArena } from './legacy-arena';
 import { tacticalArena } from './tactical-arena';
 import { Battle, MATCH_SECONDS, MAX_TURNS, MAX_FALL_SPEED, MOVE_BUDGET, TURN_SECONDS, WATER_RISE, type BattleCheckpoint } from './battle';
-import { acceptsFuse, arenaWithSquads, AI_DIFFICULTIES, ARENAS, LIMITED_WEAPONS, WEAPONS, WEAPON_IDS, type Arena } from './content';
+import { acceptsFuse, arenaWithSquads, AI_DIFFICULTIES, ARENAS, SHIPYARD, LIMITED_WEAPONS, WEAPONS, WEAPON_IDS, type Arena } from './content';
 import { MAX_SUPPLY_INTERVAL, MIN_SUPPLY_INTERVAL, MINE_FUSE } from './arena-items';
 import { JETPACK_FUEL } from './ballistics';
 
@@ -38,6 +38,9 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
     checkpoint.waterRise % WATER_RISE !== 0 || (checkpoint.waterRise > 0 && checkpoint.matchRemaining !== 0))) return false;
   if (checkpoint.jetpackFuel !== undefined && (!bounded(checkpoint.jetpackFuel, 0, JETPACK_FUEL) ||
     (checkpoint.jetpackFuel > 0 && (phase !== 'aim' || checkpoint.weapon === 'jetpack')))) return false;
+  const validPoint=(point: {x:number;y:number})=>bounded(point?.x,-arena.width,2*arena.width) && bounded(point.y,-arena.height,2*arena.height);
+  if (aim?.target!==undefined && !validPoint(aim.target)) return false;
+  if (checkpoint.rope && (phase!=='aim' || !validPoint(checkpoint.rope) || !bounded(checkpoint.rope.length,12,420))) return false;
   if (checkpoint.nextSupplyTurn !== undefined && !integer(checkpoint.nextSupplyTurn, checkpoint.turn + 1, MAX_TURNS + MAX_SUPPLY_INTERVAL)) return false;
   if (checkpoint.damagePause !== undefined && (!bounded(checkpoint.damagePause, 0, .85) || phase !== 'settling')) return false;
   if (checkpoint.blastPause !== undefined && !bounded(checkpoint.blastPause,0,.62)) return false;
@@ -53,6 +56,8 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
     robot?.id === index && robot.team === (index < arena.spawn[0].length ? 0 : 1) &&
     bounded(robot.x, 0, arena.width) && bounded(robot.y, -200, arena.height + 35) &&
     (robot.tumbling === undefined || typeof robot.tumbling === 'boolean') &&
+    (robot.frozen===undefined || typeof robot.frozen==='boolean') &&
+    (robot.burning===undefined || bounded(robot.burning,0,3)) &&
     (robot.spin === undefined || bounded(robot.spin,-7,7)) && bounded(robot.vx, -1000, 1000) && bounded(robot.vy, -1000, 1000) &&
     (robot.fallStartY === undefined || bounded(robot.fallStartY, -200, arena.height + 35)) &&
     (robot.turnDamage === undefined || integer(robot.turnDamage, 0, 1000)) &&
@@ -106,6 +111,9 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
   if (typeof checkpoint.status !== 'string' || checkpoint.status.length > 50) return false;
   if (phase !== 'projectile') return projectile === null;
   return !!projectile && projectile.shooter === activeId && projectile.weapon === checkpoint.weapon &&
+    (projectile.target===undefined || validPoint(projectile.target)) &&
+    (projectile.pulses===undefined || (projectile.weapon==='flame' && integer(projectile.pulses,0,3))) &&
+    (projectile.arcDirection===undefined || direction(projectile.arcDirection)) &&
     typeof projectile.bounced === 'boolean' &&
     (projectile.fuse === undefined || (acceptsFuse(projectile.weapon) && integer(projectile.fuse, 1, 5))) &&
     bounded(projectile.age, 0, projectile.fuse ?? (projectile.weapon === 'slag' ? 3.2 : WEAPONS[projectile.weapon].fuse)) &&
@@ -123,7 +131,7 @@ export class MatchSlot {
       this.raw = this.storage.getItem(MATCH_KEY);
       const checkpoint = JSON.parse(this.raw ?? 'null') as BattleCheckpoint | null;
       if (checkpoint?.version !== 1) return null;
-      const arena = ARENAS.find(candidate => candidate.id === checkpoint.arenaId);
+      const arena = [...ARENAS, SHIPYARD].find(candidate => candidate.id === checkpoint.arenaId);
       const size = Array.isArray(checkpoint.robots) ? checkpoint.robots.length / 2 : 0;
       if (!arena || ![2, 3, 4].includes(size)) return null;
       const base = arenaWithSquads(arena, size);

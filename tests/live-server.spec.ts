@@ -66,7 +66,7 @@ test('Go Live can open the ready game from files in the repository checkout', as
         const image = icon as HTMLImageElement;
         return image.naturalWidth >= 64 && image.naturalHeight >= 32 && image.src.startsWith('data:image/png;');
       }));
-    expect(sprites).toEqual(Array(16).fill(true));
+    expect(sprites).toEqual(Array(21).fill(true));
     const fits = await page.locator('#game canvas').evaluate(canvas => {
       const field = canvas.parentElement!.getBoundingClientRect();
       const bounds = canvas.getBoundingClientRect();

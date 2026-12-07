@@ -54,3 +54,53 @@ it('spreads fireworks laterally and lets an obelisk carve several depths in batt
   expect(battle.terrain.craters.map(crater => Math.round(crater[1] - battle.terrain.craters[0][1]))).toEqual([0, 45, 90]);
   expect(battle.terrain.solid(x, y + 100)).toBe(false);
 });
+
+it('requires a marked missile target and steers toward it in flight', () => {
+  const b = new Battle('local');
+  b.active.y=160;
+  b.select('homing');
+  expect(b.fire()).toBe(false);
+  b.setAim({angle:0,power:100,target:{x:b.active.x+250,y:b.active.y-115}});
+  expect(b.fire()).toBe(true);
+  for (let i=0;i<30;i++) b.step();
+  expect(b.projectile?.vy).toBeLessThan(-40);
+  expect(b.projectile?.target).toEqual(b.aim.target);
+});
+
+it('freezes a victim in place and consumes exactly their next activation', () => {
+  const b = new Battle('local');
+  b.mines.splice(0);
+  const foe=b.robots[2];
+  b.select('frost');
+  b.fire();
+  Object.assign(b.projectile!,{x:foe.x,y:foe.y-20,vx:0,vy:0,age:2});
+  b.step();
+  expect(foe.frozen).toBe(true);
+  const y=foe.y;
+  for (let i=0;i<2200 && b.turn===1;i++) b.step();
+  expect(foe.y).toBe(y);
+  expect(b.activeId).toBe(foe.id);
+  expect(b.phase).toBe('settling');
+  expect(b.canAim).toBe(false);
+  expect(foe.frozen).toBe(false);
+});
+
+it('spends mobility charges only on a valid destination or hook', () => {
+  const b=new Battle('local');
+  b.select('teleport');
+  b.setAim({target:{x:-10,y:30}});
+  expect(b.fire()).toBe(false);
+  expect(b.ammo[0].teleport).toBe(2);
+  b.setAim({target:{x:550,y:50}});
+  expect(b.fire()).toBe(true);
+  expect(b.active.x).toBe(550);
+  expect(b.canAim).toBe(true);
+  b.select('rope');
+  b.setAim({target:{x:600,y:b.terrain.surface(600)+15}});
+  expect(b.fire()).toBe(true);
+  expect(b.rope?.length).toBeGreaterThan(12);
+  b.moveDirection=1;
+  b.step();
+  b.releaseRope();
+  expect(b.canAim).toBe(true);
+});

@@ -10,6 +10,7 @@ import { ROBOT_HEIGHT, STEP, JETPACK_FUEL, airPower, launch, predict, type Point
 import { Battle } from './battle';
 import { chooseShot } from './ai';
 import { AI_DIFFICULTIES, targetsFromAbove, ARENAS, WEAPONS, robotNicknames, type Arena } from './content';
+import { BIOME_TILES } from './biome-art';
 import { paintTerrain } from './paint-terrain';
 import type { Skin } from './profile';
 import type { Sound } from './audio';
@@ -50,6 +51,8 @@ export class Field extends Phaser.Scene {
   private back!: Phaser.GameObjects.Image;
   private ground!: Phaser.Textures.CanvasTexture;
   private groundImage!: Phaser.GameObjects.Image;
+  private feet!: Phaser.GameObjects.Graphics;
+  private recoil = 0;
   private graphics!: Phaser.GameObjects.Graphics;
   private robots: Phaser.GameObjects.Image[] = [];
   private poses: CharacterPose[] = [];
@@ -72,6 +75,10 @@ export class Field extends Phaser.Scene {
   }
 
   preload(): void {
+    for (const tile of Object.values(BIOME_TILES)) {
+      const file='textures/biome_'+tile+'.png';
+      this.load.image(tile,window.lastBoltAssets?.[file] ?? import.meta.env.BASE_URL+file);
+    }
     for (const [key, file] of Object.entries(IMAGE_FILES)) {
       this.load.image(key, assetUrl(file));
     }
@@ -86,6 +93,7 @@ export class Field extends Phaser.Scene {
     this.sky = new SkyLayers(this);
     this.ground = this.textures.createCanvas('destructible-ground', arena.width, arena.height)!;
     this.groundImage = this.add.image(0, 0, this.ground.key).setOrigin(0);
+    this.feet=this.add.graphics().setDepth(1.7);
     this.graphics = this.add.graphics().setDepth(3);
     this.menu(arena);
     this.bindCanvas(this.game.canvas);
@@ -156,6 +164,7 @@ export class Field extends Phaser.Scene {
     this.health.forEach(text => text.destroy());
     this.health = [];
     this.nicknames = robotNicknames(battle.teamStyles, battle.arena.spawn[0].length, battle.arena.layoutSeed ?? 0);
+    this.recoil=0;
     this.poses = battle.robots.map(robot => new CharacterPose(robot));
     this.robots = battle.robots.map((robot, index) => {
       const sprite = this.add.image(0, 0, (this.attract?.cast[index] ?? battle.teamStyles[robot.team]))
@@ -182,6 +191,7 @@ export class Field extends Phaser.Scene {
   cancelCharge(): void { this.charge = null; this.chargeAim = null; }
 
   beginCharge(source: 'pointer' | 'key'): void {
+    if (this.playerCanMove && this.battle?.rope) { this.battle.releaseRope(); return; }
     if (source === 'pointer' && this.playerCanMove && this.battle?.jetpackFuel) {
       this.battle.dropJetpack();
       return;
@@ -236,6 +246,13 @@ export class Field extends Phaser.Scene {
       if (this.gesture?.id !== e.pointerId) return;
       if (!this.gesture.pan) {
         aim(e);
+        const battle=this.battle;
+        if (battle && this.playerCanAim && ['homing','rope','teleport'].includes(battle.weapon) && this.chargeAim) {
+          const point=this.cameras.main.getWorldPoint(this.chargeAim.x,this.chargeAim.y);
+          const old=battle.aim.target;
+          battle.setAim({target:{x:point.x,y:point.y}});
+          if (battle.weapon==='homing' && (!old || Math.hypot(old.x-point.x,old.y-point.y)>18)) this.cancelCharge();
+        }
         this.releaseCharge('pointer');
       }
       this.gesture = null;
@@ -361,6 +378,7 @@ export class Field extends Phaser.Scene {
       else if (effect.type === 'voice') sound?.voice(effect.skin, effect.hurt);
       else if (effect.type === 'fall') {
         sound?.play('splash');
+        this.reaction(effect.x,effect.y-16,'👻',1050);
         for (let i=0;i<20;i++) {
           const life = .3 + Math.random()*.4;
           this.sparks.push({x:effect.x,y:effect.y,vx:(Math.random()-.5)*115,vy:-50-Math.random()*130,
@@ -368,6 +386,8 @@ export class Field extends Phaser.Scene {
         }
       } else if (effect.type === 'shot') {
         this.trail = [];
+        this.recoil=.2;
+        if (battle.turn%3===1) this.reaction(battle.active.x+24,battle.active.y-42,'😏',680);
         sound?.play('shot');
       } else if (effect.type === 'bounce' || effect.type === 'jump') {
         if (effect.type === 'jump' && effect.backflip) this.poses[battle.activeId].backflip(battle.active.facing);
@@ -384,7 +404,7 @@ export class Field extends Phaser.Scene {
         const supply = effect.type === 'supply';
         if (supply) sound?.play('select');
         const label = this.add.text(effect.x, effect.y - (supply ? 22 : 42), supply ? effect.text : String(-effect.value), {
-          fontFamily: 'monospace', fontSize: supply ? '18px' : '30px', fontStyle: 'bold', color: supply ? '#c1ffe2' : '#ffdc85',
+          fontFamily: 'Rubik, "Segoe UI", sans-serif' , fontSize: supply ? '18px' : '30px', fontStyle: 'bold', color: supply ? '#c1ffe2' : '#ffdc85',
           stroke: '#552e2f', strokeThickness: 6,
         }).setOrigin(0.5).setDepth(6);
         this.tweens.add({ targets: label, y: label.y - 46, alpha: 0, duration: 900, onComplete: () => label.destroy() });
@@ -392,7 +412,13 @@ export class Field extends Phaser.Scene {
     }
   }
 
+  private reaction(x:number,y:number,text:string,duration:number): void {
+    const bubble=this.add.text(x,y,text,{fontFamily:'Rubik, sans-serif',fontSize:'18px',backgroundColor:'#302638',padding:{x:4,y:2},resolution:2}).setOrigin(.5,1).setDepth(6);
+    this.tweens.add({targets:bubble,y:y-30,alpha:0,duration,onComplete:()=>bubble.destroy()});
+  }
+
   private tickParticles(dt: number): void {
+    this.recoil=Math.max(0,this.recoil-dt);
     for (const blast of this.blasts) blast.age += dt;
     this.blasts = this.blasts.filter(blast => blast.age < BLAST_DURATION);
     this.sparks = this.sparks.filter(particle => particle.life > 0);
@@ -471,7 +497,10 @@ export class Field extends Phaser.Scene {
       context.beginPath();
       context.rect(rect.left*size,rect.top*size,(rect.right-rect.left)*size,(rect.bottom-rect.top)*size);
       context.clip();
-      paintTerrain(context, battle.terrain,rect);
+      const tile=battle.arena.biome && BIOME_TILES[battle.arena.biome];
+      const surface=tile ? context.createPattern(this.textures.get(tile).getSourceImage() as HTMLImageElement,'repeat') : null;
+      surface?.setTransform(new DOMMatrix().scale(.56));
+      paintTerrain(context, battle.terrain,rect,surface);
       const grain = this.textures.get(SPRITES.terrain).getSourceImage() as HTMLImageElement;
       const pattern = context.createPattern(grain, 'repeat');
       if (pattern && !battle.arena.biome) {
@@ -502,6 +531,7 @@ export class Field extends Phaser.Scene {
       .setPosition(cam.scrollX * .34 - battle.arena.width * .18, top);
     this.sky.update(battle.arena, cam, time);
     const graphics = this.graphics.clear();
+    this.feet.clear();
     this.overlayCount = 0;
     battle.robots.forEach((robot, index) => {
       const sprite = this.robots[index];
@@ -527,6 +557,19 @@ export class Field extends Phaser.Scene {
       const id = this.attract?.cast[index] ?? battle.teamStyles[robot.team];
       const pose = this.poses[index].update(robot, battle.terrain, walking, dt);
       const x = robot.x, y = pose.y;
+      if (pose.hurt) this.reaction(x+18,y-39,robot.tumbling?'😵':'😡',650);
+      if (pose.hardLanding) this.reaction(x,y-38,'💫',720);
+      if (robot.vy===0) {
+        this.feet.fillStyle(0x261726,.35).fillEllipse(x,robot.y,32,6);
+        if (walking) for (const side of [-1,1]) {
+          const stride=side*Math.sin(pose.stride);
+          this.feet.fillStyle(0x332732).fillEllipse(x+side*7+stride*4,y-2-Math.max(0,stride)*3,12,6);
+          this.feet.fillStyle(0xbfa28a,.38).fillCircle(x-robot.facing*(14+7*stride),y-2,2);
+        }
+      }
+      if (robot.tumbling) for (let i=1;i<=4;i++) {
+        this.feet.fillStyle(0xaf9eaa,.24/i).fillCircle(x-robot.vx*i*.024,y-20-robot.vy*i*.024,3+i);
+      }
       const texture = this.battle && robot.team === 0 && this.robotSkin ? this.recolorTexture(id, this.robotSkin.tint) : id;
       const bodyRotation = pose.rotation + robot.spin;
       if (robot.tumbling && Math.abs(robot.vx)>26 && battle.terrain.solid(x,y+3)) {
@@ -537,6 +580,23 @@ export class Field extends Phaser.Scene {
       }
       sprite.setTexture(texture).setPosition(x, y).setScale(pose.sx, pose.sy).setRotation(bodyRotation)
         .setAlpha(pose.flash ? 0.5 : 1);
+      if (robot.frozen) {
+        graphics.fillStyle(0x74deff,.48).fillRoundedRect(x-22,y-49,44,48,7);
+        graphics.lineStyle(3,0xdcfaff,.92).strokeRoundedRect(x-22,y-49,44,48,7);
+        graphics.lineBetween(x-15,y-35,x-5,y-44).lineBetween(x+1,y-40,x+6,y-45);
+      }
+      if (robot.burning) for (let i=0;i<5;i++) {
+        const lift=(time*.035+i*5)%24;
+        graphics.fillStyle(i%2?0xffab29:0xfb5335,1-lift/28).fillCircle(x-10+i*5,y-9-lift,5-lift/7);
+      }
+      if (isActive && battle.rope) {
+        graphics.lineStyle(3,0x45323a).lineBetween(x,y-22,battle.rope.x,battle.rope.y);
+        graphics.lineStyle(1.4,0xffdb94).lineBetween(x,y-22,battle.rope.x,battle.rope.y);
+      }
+      if (pose.blink && !robot.tumbling) {
+        const faceX=x+robot.facing*5;
+        graphics.lineStyle(2,0x42343b).lineBetween(faceX-4,y-29,faceX,y-29).lineBetween(faceX+3,y-29,faceX+6,y-29);
+      }
       const color = teamColors[robot.team];
       const angle = isActive ? battle.aim.angle * Math.PI / 180 : 0.12;
       const [handX, handY] = CHARACTERS[id].hand;
@@ -549,7 +609,7 @@ export class Field extends Phaser.Scene {
       const skinTint = robot.team === 0 ? this.weaponSkin?.tint : teamColors[1];
       const heldTexture = weapon === 'bolt' && skinTint !== undefined ? this.recolorTexture(base, skinTint) : base;
       const facingLeft = pose.sx < 0;
-      const rotation = bodyRotation + (facingLeft ? Math.PI + angle : -angle);
+      const rotation = Math.sin(time*.003+index)*.026 + bodyRotation + (facingLeft ? Math.PI + angle : -angle);
       const elapsedStrike = 4 - battle.retreat;
       const swing = isActive && battle.retreat > 0 && elapsedStrike < .32
         ? Math.sin(Math.PI * elapsedStrike/.32) : 0;
@@ -558,18 +618,21 @@ export class Field extends Phaser.Scene {
       const vibration = isActive && battle.phase === 'drilling' ? Math.sin(time*.09)*2 : 0;
       held.setTexture(heldTexture);
       held.setScale(Math.min(41 / held.width, 26 / held.height))
-        .setOrigin(0.14, 0.65).setPosition(startX+reach+vibration, startY).setRotation(rotation+toolAngle).setFlipY(facingLeft);
+        .setOrigin(0.14, 0.65).setPosition(startX+reach+vibration-(isActive?this.recoil*45*robot.facing:0), startY).setRotation(held.rotation+Phaser.Math.Angle.Wrap(rotation+toolAngle-held.rotation)*(1-Math.exp(-22*dt))).setFlipY(facingLeft);
 
       if (isActive && this.playerCanAim && weapon !== 'jetpack' && !targetsFromAbove(weapon)) {
         const ux = Math.cos(angle) * robot.facing, uy = -Math.sin(angle);
         const muzzleX = startX + ux * held.displayWidth * .85, muzzleY = startY + uy * held.displayWidth * .85;
         for (let d=8; d<47; d+=8) graphics.fillStyle(0xfff4da,.84).fillCircle(muzzleX+ux*d,muzzleY+uy*d,1.3);
-        this.overlay(SPRITES.target,muzzleX+ux*56,muzzleY+uy*56,5).setDisplaySize(16,16);
+        const mark=weapon==='homing' && battle.aim.target ? battle.aim.target : {x:muzzleX+ux*56,y:muzzleY+uy*56};
+        graphics.lineStyle(4,0x392937).strokeCircle(mark.x,mark.y,10);
+        this.overlay(SPRITES.target,mark.x,mark.y,5).setDisplaySize(25,25);
         if (this.charge) {
-          const length = this.chargePower() * .52;
-          for(let d=0;d<length;d+=2) {
-            const color=0xff0000 + (Math.round(215*(1-d/52))+36)*256 + 45;
-            graphics.lineStyle(4,color).lineBetween(muzzleX+ux*d,muzzleY+uy*d,muzzleX+ux*(d+2),muzzleY+uy*(d+2));
+          const power=this.chargePower();
+          for (let i=0;i<12;i++) {
+            const start=-Math.PI*.84+i*.18;
+            graphics.lineStyle(7,i*100/12<power ? (i<7?0xffdc5d:0xff784d) : 0x443545,.96);
+            graphics.beginPath().arc(x,y-24,37,start,start+.135,false).strokePath();
           }
         }
       }

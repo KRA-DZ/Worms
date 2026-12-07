@@ -34,19 +34,19 @@ test('local match starts, changes weapons, fires and hands over control', async 
   expect(errors).toEqual([]);
 });
 
-test('shipyard and AI difficulty survive reload and an abandoned replacement prompt', async ({ page }) => {
+test('dry-dock and AI difficulty survive reload and an abandoned replacement prompt', async ({ page }) => {
   await page.goto('./');
   await expect(page.getByRole('heading', { name: 'БОЙ ЗА СВАЛКУ' })).toBeVisible();
   await page.locator('#match-settings summary').click();
-  await page.getByLabel('Арена', { exact: true }).selectOption({ label: 'Старая верфь' });
-  await expect(page.locator('#arena-name')).toHaveText('Старая верфь');
+  await page.getByLabel('Арена', { exact: true }).selectOption({ label: 'Сухой док' });
+  await expect(page.locator('#arena-name')).toHaveText('Сухой док');
   await page.getByLabel('Сложность ИИ').selectOption({ label: 'Сложная' });
   await page.getByRole('button', { name: 'Играть против ИИ' }).click();
   await page.keyboard.press('ArrowUp');
   await expect.poll(async () => (await saved(page)).aim.angle).toBe(36);
   await page.reload();
   await page.getByRole('button', { name: 'Продолжить бой' }).click();
-  await expect(page.locator('#arena-name')).toHaveText('Старая верфь');
+  await expect(page.locator('#arena-name')).toHaveText('Сухой док');
   await expect(page.locator('#match-mode')).toHaveText('ИИ · сложная');
   await expect.poll(async () => (await saved(page)).aim.angle).toBe(36);
 
@@ -148,7 +148,7 @@ test('the expanded arsenal exposes new controls, icons and keyboard shortcuts', 
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('./');
   await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();
-  await expect(page.locator('#weapons button img')).toHaveCount(16);
+  await expect(page.locator('#weapons button img')).toHaveCount(21);
   await choose(page, 'Криосфера');
   await expect(page.locator('#slag-fuse')).toHaveValue('2');
   await choose(page, 'Скарабей');

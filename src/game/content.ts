@@ -51,12 +51,12 @@ export const WEAPONS = {
     bounce: true, fuse: 3, color: 0xf96ca8,
   },
   frost: {
-    name: 'Криосфера', hint: 'При попадании или по таймеру гасит движение задетых роботов', speed: 530,
+    name: 'Криосфера', hint: 'Заморозка до следующего хода жертвы. Взрыв разбивает лёд', speed: 530,
     gravity: 0.9, wind: 0.65, radius: 115, damage: 47, charges: 1,
     bounce: true, fuse: 2, color: 0x7de9ff,
   },
   scarab: {
-    name: 'Скарабей', hint: 'Подрывник бежит вперёд и взрывается у бойца или стены', speed: 300,
+    name: 'Скарабей', hint: 'Мина-паук преследует ближайшего врага по земле', speed: 300,
     gravity: 1, wind: 0, radius: 92, damage: 60, charges: 1,
     bounce: false, fuse: 2.4, color: 0xa8e84e,
   },
@@ -72,12 +72,17 @@ export const WEAPONS = {
   },
   prod: { name: 'Тык', hint: 'Сдвигает противника без урона', speed: 0, gravity: 0, wind: 0, radius: 40, damage: 0, charges: Infinity, bounce: false, fuse: 0, color: 0xffc867 },
   bat: { name: 'Бита', hint: 'Отбрасывает ближайшего бойца под углом около 35°', speed: 0, gravity: 0, wind: 0, radius: 51, damage: 25, charges: 3, bounce: false, fuse: 0, color: 0xec9071 },
+  homing: { name: 'Самонаводящаяся ракета', hint: 'Щёлкните по цели, затем удерживайте и отпустите пробел', speed: 510, gravity: 0, wind: 0, radius: 85, damage: 58, charges: 2, bounce: false, fuse: 4, color: 0xff9d67 },
+  boomerang: { name: 'Бумеранг', hint: 'Летит дугой обратно к месту броска', speed: 550, gravity: 0, wind: 0, radius: 48, damage: 38, charges: 2, bounce: false, fuse: 2, color: 0xffd473 },
+  rope: { name: 'Верёвка-кошка', hint: 'Щёлкните по скале; влево и вправо — раскачка, пробел — отпускание', speed: 0, gravity: 0, wind: 0, radius: 0, damage: 0, charges: 2, bounce: false, fuse: 0, color: 0x57dfb7 },
+  teleport: { name: 'Телепорт', hint: 'Щёлкните по свободной площадке', speed: 0, gravity: 0, wind: 0, radius: 0, damage: 0, charges: 2, bounce: false, fuse: 0, color: 0xa296ff },
+  flame: { name: 'Огнемёт', hint: 'Короткая струя поджигает бойцов и грунт', speed: 680, gravity: 0, wind: 0, radius: 31, damage: 24, charges: 2, bounce: false, fuse: 0.29, color: 0xff8146 },
   jetpack: { name: 'Реактивный ранец', hint: 'Стрелки или WASD — полёт, пробел — сброс', speed: 0, gravity: 0, wind: 0, radius: 0, damage: 0, charges: 2, bounce: false, fuse: 0, color: 0xffae55 },
   drill: { name: 'Бур', hint: 'Прокладывает проход в направлении прицела за 2,5 секунды', speed: 0, gravity: 0, wind: 0, radius: 34, damage: 0, charges: 3, bounce: false, fuse: 0, color: 0x85e6de },
 } as const;
 
 export type WeaponId = keyof typeof WEAPONS;
-export const LIMITED_WEAPONS = ['slag', 'hammer', 'magnet', 'mine', 'air', 'toaster', 'cluster', 'frost', 'scarab', 'prism', 'stamp', 'bat', 'drill', 'jetpack'] as const;
+export const LIMITED_WEAPONS = ['slag', 'hammer', 'magnet', 'mine', 'air', 'toaster', 'cluster', 'frost', 'scarab', 'prism', 'stamp', 'bat', 'drill', 'jetpack', 'homing', 'boomerang', 'rope', 'teleport', 'flame'] as const;
 export type LimitedWeapon = typeof LIMITED_WEAPONS[number];
 export const WEAPON_IDS: readonly WeaponId[] = ['bolt', ...LIMITED_WEAPONS, 'prod'];
 
@@ -225,7 +230,7 @@ export const DRY_DOCK: Arena = {
   },
 };
 
-export const ARENAS: readonly Arena[] = [SCRAP_YARD, SHIPYARD, DRY_DOCK, SKY_ISLANDS, CITADEL];
+export const ARENAS: readonly Arena[] = [SCRAP_YARD, DRY_DOCK, SKY_ISLANDS, CITADEL];
 export function arenaWithSquads(arena: Arena, size: number): Arena {
   const extra = arena.extraSpawn ?? (arena.id === 'shipyard' ? [[82, 420], [1042, 709]] : [[73, 411], [1045, 720]]);
   return {
