@@ -774,3 +774,33 @@ body { overflow: hidden; }
 .turn-caption { left:max(14px,env(safe-area-inset-left));transform:none; }
 #wind i { animation-name:wind-chevron; }
 @keyframes wind-chevron { to { background-position:9px top,9px bottom; } }
+
+#hub-nav { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;width:min(380px,90vw);margin:12px auto;pointer-events:auto }
+#hub-nav button { border-radius:14px;min-height:44px;font:800 1rem Rubik,sans-serif;box-shadow:inset 0 2px #fff5,0 4px #251c29; }
+#hub-battle {grid-column:1/-1}
+.menu.setup-open #hub-nav,.menu:not(.setup-open) :is(.menu-bottom,#hub-back,#play-ai,#play-local) {display:none}
+.menu:not(.setup-open) .menu-start {margin:auto}
+#inventory,#inventory.open {top:50%;bottom:auto;transform:translate(-50%,-50%);width:min(610px,94vw);max-height:min(80dvh,600px);background:#282434ed;}
+#inventory .weapons {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#inventory .weapon-category {display:grid;grid-template-columns:repeat(auto-fill,minmax(42px,1fr));gap:4px;}
+#inventory .weapon {border:2px solid #443640;background:linear-gradient(#fbefdc,#e9dec8 55%,#cdbb9b);box-shadow:inset 0 -3px #8f775844;}
+#inventory .weapon[aria-pressed=true]::after {content:"";position:absolute;inset:1px;border:3px solid white;border-radius:8px;mask:conic-gradient(at 9px 9px,transparent 25%,black 0) 0 0 / calc(100% - 9px) calc(100% - 9px);}
+#inventory .ammo {color:white;text-shadow:-1px -1px #211,1px 1px #211;font:800 11px Rubik,sans-serif;}
+#inventory .weapon[data-shortcut]::before {color:#352839}
+.inventory-header strong {font:800 1.4rem Rubik,sans-serif}
+.guide-grid,.showcase {display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
+.guide-grid article,.showcase article,.character-case,.quest {display:grid;align-content:center;justify-items:center;gap:6px;padding:10px;background:#423947;border:1px solid #8e7582;border-radius:14px;text-align:center}
+.guide-grid img,.showcase img,.character-case img {width:64px;height:53px;object-fit:contain}
+.guide-grid b {color:#ffdc7f;font-size:1.4rem}.guide-grid kbd {border:2px solid #422e3b;border-bottom-width:4px;border-radius:8px;background:#f1dec4;color:#342736;padding:4px 9px}
+.showcase .locked img {filter:grayscale(1);opacity:.5}.quest {margin:8px 0;grid-template-columns:1fr auto}.quest progress,.dialog progress {width:100%;accent-color:#ffc356}
+.player-name input {max-width:100%;border-radius:8px;padding:6px}
+.case-reel {width:72px;margin:auto;overflow:hidden}.case-reel div {display:flex;width:max-content;animation:case-roll .9s ease-out both}
+.case-reel img {width:72px;height:72px;object-fit:contain}
+@keyframes case-roll {from {transform:translateX(0)} to {transform:translateX(calc(-100% + 72px))}}
+@media(max-width:520px){#inventory .weapon-category {grid-template-columns:repeat(3,minmax(0,1fr))}}
+#hub-nav .primary {background:linear-gradient(#ffe49b,#ffbc52 52%,#e99735 54%,#ffb94b);color:#322137;border:2px solid #fff0ab;font-size:1.28rem}
+#hub-nav .secondary {color:#fff3dd;border:2px solid #817787;background:linear-gradient(#615b70,#494154 51%,#342e44 53%,#474054)}
+#hub-nav button:hover {filter:brightness(1.13)}
+#hub-nav button:active {transform:translateY(2px)}
+#collection-button .collection-label {display:inline}
+@media (prefers-reduced-motion:reduce){.case-reel div{animation-duration:.01ms}}

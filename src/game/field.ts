@@ -6,7 +6,7 @@ import { CHARACTERS } from './characters';
 import { arenaBackdrop, BLAST_FRAMES, blastSprite, IMAGE_FILES, projectileSprite, SPRITES, weaponSprite } from '../config/assets';
 import { BLAST_DURATION, drawBlast, drawShot, type BlastAnimation } from './weapon-effects';
 import Phaser from 'phaser';
-import { ROBOT_HEIGHT, STEP, JETPACK_FUEL, airPower, launch, predict, type Point } from './ballistics';
+import { ROBOT_HEIGHT, STEP, directFire, JETPACK_FUEL, airPower, launch, predict, type Point } from './ballistics';
 import { Battle } from './battle';
 import { chooseShot } from './ai';
 import { AI_DIFFICULTIES, targetsFromAbove, ARENAS, WEAPONS, robotNicknames, type Arena } from './content';
@@ -197,6 +197,13 @@ export class Field extends Phaser.Scene {
       return;
     }
     if (this.playerCanAim && this.battle && !this.charge) {
+      // A pointer click commits on release so dragging can still pan the camera.
+      if (source === 'key' && directFire(this.battle.weapon)) {
+        this.battle.setAim({power:100});
+        this.battle.fire();
+        this.ui.changed(this.battle);
+        return;
+      }
       this.charge = { source, start: performance.now(), turn: this.battle.turn };
     }
   }
@@ -209,7 +216,7 @@ export class Field extends Phaser.Scene {
     if (this.charge?.source !== source) return;
     const battle = this.battle;
     if (battle && this.playerCanAim && battle.turn === this.charge.turn) {
-      if (!targetsFromAbove(battle.weapon)) battle.setAim({ power: this.chargePower() });
+      if (!targetsFromAbove(battle.weapon)) battle.setAim({ power: directFire(battle.weapon) ? 100 : this.chargePower() });
       battle.fire();
       this.ui.changed(battle);
     }
@@ -623,18 +630,18 @@ export class Field extends Phaser.Scene {
       if (isActive && this.playerCanAim && weapon !== 'jetpack' && !targetsFromAbove(weapon)) {
         const ux = Math.cos(angle) * robot.facing, uy = -Math.sin(angle);
         const muzzleX = startX + ux * held.displayWidth * .85, muzzleY = startY + uy * held.displayWidth * .85;
-        for (let d=8; d<47; d+=8) graphics.fillStyle(0xfff4da,.84).fillCircle(muzzleX+ux*d,muzzleY+uy*d,1.3);
-        const mark=weapon==='homing' && battle.aim.target ? battle.aim.target : {x:muzzleX+ux*56,y:muzzleY+uy*56};
-        graphics.lineStyle(4,0x392937).strokeCircle(mark.x,mark.y,10);
-        this.overlay(SPRITES.target,mark.x,mark.y,5).setDisplaySize(25,25);
-        if (this.charge) {
-          const power=this.chargePower();
-          for (let i=0;i<12;i++) {
-            const start=-Math.PI*.84+i*.18;
-            graphics.lineStyle(7,i*100/12<power ? (i<7?0xffdc5d:0xff784d) : 0x443545,.96);
-            graphics.beginPath().arc(x,y-24,37,start,start+.135,false).strokePath();
-          }
+        if (directFire(weapon)) {
+          graphics.lineStyle(2,0xffe694,.95).lineBetween(muzzleX,muzzleY,muzzleX+ux*58,muzzleY+uy*58);
+        } else if (this.charge && !['teleport','rope'].includes(weapon)) {
+          const power=Math.round(this.chargePower());
+          const shot=launch(robot,{...battle.aim,power},weapon,battle.arena.width);
+          const dots: Point[]=[];
+          predict(shot,battle.terrain,battle.robots,battle.wind,dots,30+power*2);
+          const tint=Phaser.Display.Color.HSLToColor((100-power)/270,.88,.57).color;
+          for (const dot of dots) graphics.fillStyle(tint,.94).fillCircle(dot.x,dot.y,2.4);
         }
+        const mark=weapon==='homing' && battle.aim.target ? battle.aim.target : {x:muzzleX+ux*56,y:muzzleY+uy*56};
+        this.overlay(SPRITES.target,mark.x,mark.y,5).setDisplaySize(20,20);
       }
 
       if (flying) {

@@ -12,7 +12,7 @@ export const TEAMS = [
 export const WEAPONS = {
   bolt: {
     name: 'Болтомёт', hint: 'Точный снаряд', speed: 740,
-    gravity: 1, wind: 1, radius: 65, damage: 52, charges: Infinity,
+    gravity: 0, wind: 0, radius: 65, damage: 52, charges: Infinity,
     bounce: false, fuse: 5.2, color: 0xffd26d,
   },
   slag: {

@@ -60,6 +60,9 @@ function validCheckpoint(checkpoint: BattleCheckpoint, arena: Arena): boolean {
     (robot.burning===undefined || bounded(robot.burning,0,3)) &&
     (robot.spin === undefined || bounded(robot.spin,-7,7)) && bounded(robot.vx, -1000, 1000) && bounded(robot.vy, -1000, 1000) &&
     (robot.fallStartY === undefined || bounded(robot.fallStartY, -200, arena.height + 35)) &&
+    (robot.playerDamage === undefined || integer(robot.playerDamage,0,10000)) &&
+    (robot.playerElimination === undefined || typeof robot.playerElimination==='boolean') &&
+    (robot.playerDrowning === undefined || typeof robot.playerDrowning==='boolean') &&
     (robot.turnDamage === undefined || integer(robot.turnDamage, 0, 1000)) &&
     (robot.deathFuse === undefined || (robot.hp === 0 && bounded(robot.deathFuse, 0, .6))) &&
     (robot.jumpSpeed === undefined || bounded(robot.jumpSpeed, 0, MAX_FALL_SPEED)) && integer(robot.hp, 0, 100) && direction(robot.facing)

@@ -102,7 +102,8 @@ it('allows repeated high jumps with empty boost fuel and safe landings at takeof
     b.jump(backflip);
     advance(b,.65);
     expect(y-b.active.y).toBeGreaterThan(backflip ? 170 : 130);
-    expect((b.active.x-x)*(backflip ? -1 : 1)).toBeGreaterThan(30);
+    if (backflip) expect(x-b.active.x).toBeGreaterThan(30);
+    else expect(b.active.x).toBe(x);
     advance(b,1.3);
     expect(b.active.hp).toBe(100);
     expect(b.phase).toBe('aim');
@@ -140,7 +141,7 @@ it('accepts a jump just after leaving a ledge and buffers a backflip just before
   b.active.y -= 9;
   b.active.vy = 24;
   b.jump();
-  expect(b.active.vy).toBe(-406);
+  expect(b.active.vy).toBe(-500);
   b.active.vx = 0;
   b.active.y = b.terrain.surface(b.active.x)-12;
   b.active.vy = 120;

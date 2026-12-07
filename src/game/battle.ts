@@ -20,7 +20,7 @@ const SIDE_CLEARANCE = 1.5;
 const BARREL_CONTACT_MARGIN = 8;
 const JUMP_GRACE = .14;
 const SAFE_DROP = 190;
-const GRAVITY = 570;
+const GRAVITY = 850;
 const DEATH_FUSE = .6;
 const DAMAGE_PAUSE = .85;
 const CRASH_SPEED = 205;
@@ -42,6 +42,9 @@ export interface Robot extends Point {
   jumpSpeed?: number;
   fallStartY?: number;
   turnDamage?: number;
+  playerDamage?: number;
+  playerElimination?: boolean;
+  playerDrowning?: boolean;
   deathFuse?: number;
   tumbling: boolean;
   spin: number;
@@ -340,6 +343,10 @@ export class Battle {
     const lost = Math.min(robot.hp, damage);
     if (lost <= 0) return;
     robot.hp -= lost;
+    if (robot.team === 1 && this.activeTeam === 0) {
+      robot.playerDamage = (robot.playerDamage ?? 0) + lost;
+      if (!robot.hp) robot.playerElimination = true;
+    }
     robot.turnDamage = (robot.turnDamage ?? 0) + lost;
     if (robot.hp === 0) robot.deathFuse = DEATH_FUSE;
     this.voice(robot, true);
@@ -369,8 +376,8 @@ export class Battle {
         (!this.grounded(this.active) && (this.coyoteTimer <= 0 || this.active.vy < 0))) return;
     const backflip = this.bufferedBackflip;
     this.jumpBufferTimer = this.coyoteTimer = 0;
-    this.active.vx = this.active.facing * (backflip ? -78 : 236);
-    this.active.vy = backflip ? -475 : -406;
+    this.active.vx = this.active.facing * (backflip ? -78 : 0);
+    this.active.vy = backflip ? -575 : -500;
     this.active.fallStartY = this.active.y;
     this.active.jumpSpeed = -this.active.vy;
     this.effects.push({ type: 'jump', backflip });
@@ -545,7 +552,7 @@ export class Battle {
     this.jumpBufferTimer = this.canMove ? Math.max(0,this.jumpBufferTimer-STEP) : 0;
     let walked = false;
     if (!this.rope && !this.jetpackFuel && this.canMove && !this.active.tumbling && this.moveDirection !== 0) {
-      const distance = 116 * STEP;
+      const distance = (this.grounded(this.active) ? 116 : 155) * STEP;
       this.active.facing = this.moveDirection;
       if (this.phase === 'aim') this.setAim({ direction: this.moveDirection });
       walked = this.moveX(this.active, distance * this.moveDirection);
@@ -1059,7 +1066,7 @@ export class Battle {
   private land(robot: Robot): void {
     const incoming = robot.vy;
     const drop = robot.y - (robot.fallStartY ?? robot.y);
-    const protectedLanding = (robot.jumpSpeed ?? 0) >= 540;
+    const protectedLanding = robot.jumpSpeed === MAX_FALL_SPEED;
     delete robot.jumpSpeed;
     delete robot.fallStartY;
     robot.vy = 0;
@@ -1076,6 +1083,10 @@ export class Battle {
   }
 
   private drown(robot: Robot): void {
+    if (robot.hp > 0 && robot.team === 1 && this.activeTeam === 0) {
+      robot.playerDamage = (robot.playerDamage ?? 0) + robot.hp;
+      robot.playerElimination = robot.playerDrowning = true;
+    }
     if (robot.hp > 0) robot.turnDamage = (robot.turnDamage ?? 0) + robot.hp;
     robot.hp = 0;
     delete robot.deathFuse;

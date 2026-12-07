@@ -13,7 +13,7 @@
     <header class="masthead">
       <div class="header-actions">
         <button id="collection-button" class="chip balance" type="button" aria-label="Открыть коллекцию">
-          <span class="credit-icon" aria-hidden="true">◆</span><span id="credits">0</span><span class="collection-label">Коллекция</span>
+          <span class="credit-icon" aria-hidden="true">◆</span><span id="credits">0</span><span class="collection-label">Гайки</span>
         </button>
         <button id="sound-button" class="chip plain" type="button" aria-pressed="false" aria-label="Выключить звук"><span aria-hidden="true">♪</span></button>
         <button id="help-button" class="chip plain" type="button" aria-label="Управление"><span aria-hidden="true">?</span></button>
@@ -34,8 +34,16 @@
           <div class="menu-content">
             <div class="menu-start">
               <h1>БОЙ ЗА <em>СВАЛКУ</em></h1>
+              <nav id="hub-nav" aria-label="Главное меню">
+                <button class="button primary" id="hub-battle">В БОЙ</button>
+                <button class="button secondary" id="hub-profile">ПРОФИЛЬ</button>
+                <button class="button secondary" id="hub-items">ИНВЕНТАРЬ</button>
+                <button class="button secondary" id="hub-quests">ЗАДАНИЯ</button>
+                <button class="button secondary" id="hub-cases">КЕЙСЫ</button>
+              </nav>
               <div class="menu-actions">
                 <button id="resume-match" class="button primary" type="button" hidden>Продолжить бой</button>
+                <button id="hub-back" class="button secondary">‹ Главное меню</button>
                 <button id="play-ai" class="button primary" type="button"><span class="play-icon triangle" aria-hidden="true"></span> Играть против ИИ</button>
                 <button id="play-local" class="button secondary" type="button"><span class="play-icon" aria-hidden="true">▣</span> Вдвоём на одном экране</button>
               </div>
@@ -46,6 +54,7 @@
                 <div class="match-setup">
                   <label><span id="arena-label">Арена</span><select id="arena-select" aria-labelledby="arena-label"></select></label>
                   <label><span id="difficulty-label">Сложность ИИ</span><select id="difficulty-select" aria-labelledby="difficulty-label"></select></label>
+                  <label><input id="all-skins" type="checkbox"> Все скины для теста / 2 игроков</label>
                   <label>Время хода<select id="turn-duration"><option value="30">30 с</option><option value="45" selected>45 с</option><option value="60">60 с</option></select></label>
                   <label>До подъёма воды<select id="match-duration"><option value="180">3 мин</option><option value="300" selected>5 мин</option><option value="480">8 мин</option></select></label>
                   <label>Бойцов в команде<select id="squad-select"><option value="4" selected>4 робота</option><option value="3">3 робота</option><option value="2">2 робота</option></select></label>

@@ -8,7 +8,7 @@ import { arenaBackdrop, IMAGE_FILES, SPRITES, weaponSprite } from './config/asse
 import { Field } from './game/field';
 import {
   AD_REWARD, CASE_PRICE, DUPLICATE_REFUND, FIGHT_REWARD, PROFILE_KEY, RARITIES, SKINS,
-  openCase, readProfile,
+  dailyMissions, MISSIONS, openCase, readProfile,
 } from './game/profile';
 import { Sound } from './game/audio';
 import { connectYandex, watchAd } from './platform/yandex';
@@ -38,6 +38,9 @@ const supplyCaption = byId('supply-caption');
 const matchClock = byId('match-clock');
 const flightKeys = new Set<string>();
 
+const profile = readProfile({ getItem: key => localStorage.getItem(key) });
+const skinOverride=byId<HTMLInputElement>("all-skins");
+const styleRenders: (()=>void)[]=[];
 const selectedStyles: [CharacterId, CharacterId] = [...DEFAULT_STYLES];
 TEAMS.forEach((team, index) => {
   const panel = document.createElement('section');
@@ -54,18 +57,19 @@ TEAMS.forEach((team, index) => {
     panel.querySelector('span')!.textContent = `${id} — ${CHARACTERS[id].name}`;
   };
   panel.querySelectorAll('button').forEach((button, direction) => button.onclick = () => {
-    const choices = CHARACTER_IDS.filter(id => id !== selectedStyles[1 - index]);
+    const choices = CHARACTER_IDS.filter(id => id !== selectedStyles[1-index] && (skinOverride.checked || profile.characters.includes(id)));
     const next = choices.indexOf(selectedStyles[index]) + (direction ? 1 : -1);
     selectedStyles[index] = choices[(next + choices.length) % choices.length];
     render();
   });
+  styleRenders.push(render);
   const versus = byId('team-styles').querySelector('.versus')!;
   if (index === 0) versus.before(panel);
   else versus.after(panel);
   render();
 });
 
-const profile = readProfile({ getItem: key => localStorage.getItem(key) });
+
 const matchSlot = new MatchSlot({
   getItem: key => localStorage.getItem(key),
   setItem: (key, value) => localStorage.setItem(key, value),
@@ -83,7 +87,7 @@ let gameplayMarked = false;
 let externalPause = false;
 let adPending = false;
 let noticeTimer = 0;
-type Modal = 'pause' | 'help' | 'handoff' | 'result' | 'collection' | 'replace' | null;
+type Modal = 'pause' | 'help' | 'handoff' | 'result' | 'collection' | 'replace' | 'hub' | null;
 let modal: Modal = null;
 
 const weaponKeys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'Z', 'X'];
@@ -147,6 +151,7 @@ const field = new Field({
     gameReady = true;
     byId('loading').hidden = true;
     menu.hidden = false;
+  menu.classList.remove("setup-open");
   document.body.classList.remove('in-battle');
     updateProfile();
     refreshSaveMenu();
@@ -159,6 +164,12 @@ const field = new Field({
     let reward = 0;
     if (battle.mode === 'ai' && cleared !== 'superseded') {
       reward = battle.winner === 'draw' ? FIGHT_REWARD.draw : battle.winner === 0 ? FIGHT_REWARD.win : FIGHT_REWARD.loss;
+      profile.matches++;
+      profile.wins+=Number(battle.winner===0);
+      profile.eliminations+=battle.robots.filter(r=>r.playerElimination).length;
+      refreshDay();
+      const gains=[battle.robots.reduce((sum,r)=>sum+(r.playerDamage??0),0),Number(battle.winner===0),battle.robots.filter(r=>r.playerDrowning).length];
+      MISSIONS.forEach((m,i)=>profile.missions.progress[i]=Math.min(m.goal,profile.missions.progress[i]+gains[i]));
       profile.credits += reward;
       saveProfile();
     }
@@ -351,6 +362,7 @@ function goHome(): void {
   refreshSaveMenu();
   closeDialog();
   menu.hidden = false;
+  menu.classList.remove("setup-open");
   document.body.classList.remove('in-battle');
   controls.hidden = true;
   byId('score').hidden = true;
@@ -362,7 +374,7 @@ function goHome(): void {
   byId('match-mode').textContent = '';
   field.menu(arena);
   syncPause();
-  (savedBattle ? resumeButton : byId('play-ai')).focus();
+  (savedBattle ? resumeButton : byId('hub-battle')).focus();
 }
 
 function updateBattle(battle: Battle): void {
@@ -437,7 +449,7 @@ function updateBattle(battle: Battle): void {
     button.disabled = !enabled || count <= 0;
     button.classList.toggle('empty', count <= 0);
     button.setAttribute('aria-pressed', String(battle.weapon === id));
-    button.querySelector('.ammo')!.textContent = Number.isFinite(count) ? String(count) : '∞';
+    button.querySelector('.ammo')!.textContent = Number.isFinite(count) ? count+'/'+WEAPONS[id].charges : '∞';
   }
 }
 
@@ -459,20 +471,15 @@ function closeDialog(): void {
 }
 
 function help(): void {
-  showDialog('help', 'Как играть', `
-    <p>ПКМ, Tab или I открывают арсенал. Перетаскивай поле для обзора, колесо меняет масштаб. Взрывы разрушают грунт, а урон и падения решают исход боя.</p>
-    <dl class="key-list">
-      <div><dt>Ходьба</dt><dd><kbd>A</kbd> <kbd>D</kbd></dd></div>
-      <div><dt>Прыжок</dt><dd><kbd>W</kbd> / <kbd>Enter</kbd>, назад — <kbd>Backspace</kbd></dd></div>
-      <div><dt>Реактивный рывок</dt><dd><kbd>E</kbd></dd></div>
-      <div><dt>Реактивный ранец</dt><dd>Стрелки / WASD, пробел — сброс</dd></div>
-      <div><dt>Прицел</dt><dd>Мышь или <kbd>↑</kbd> <kbd>↓</kbd></dd></div>
-      <div><dt>Разворот</dt><dd><kbd>Q</kbd></dd></div>
-      <div><dt>Сила</dt><dd>Удерживай ЛКМ или пробел</dd></div>
-      <div><dt>Оружие</dt><dd><kbd>1</kbd>–<kbd>0</kbd> <kbd>Z</kbd> <kbd>X</kbd></dd></div>
-      <div><dt>Выстрел</dt><dd>Отпусти ЛКМ или пробел</dd></div>
-    </dl>
-    <p class="fine">К авиаудару можно прицелиться касанием арены. Чтобы подобрать аирдроп, подведи робота к приземлившемуся ящику.</p>`);
+  const cards=[
+    ['B1','A / D','Бег и управление в прыжке','↔'],
+    ['D2','W / ↑','Прыжок вверх','↑'],
+    [weaponSprite('slag'),'ЛКМ / Пробел','Удерживай для броска. Отпусти для выстрела','⤴'],
+    [weaponSprite('prism'),'ЛКМ','Прямой выстрел сразу','→'],
+    [SPRITES.ammo,'ПКМ / Tab','Открыть арсенал','▦'],
+  ];
+  showDialog('help','Как играть', '<div class="guide-grid">'+cards.map(([icon,key,caption,arrow])=>
+    `<article><img src="${assetUrl(IMAGE_FILES[icon])}" alt=""><b>${arrow}</b><kbd>${key}</kbd><span>${caption}</span></article>`).join('')+'</div><p>Мышь — прицел · R / ↓ — угол · Backspace — сальто · E — рывок</p>');
 }
 
 function pause(): void {
@@ -576,6 +583,77 @@ padToggle.onclick = () => {
   const pad = byId('pad');
   pad.hidden = !pad.hidden;
   padToggle.setAttribute('aria-expanded', String(!pad.hidden));
+};
+
+function refreshDay(): void {
+  const today=dailyMissions();
+  if (today.day!==profile.missions.day) profile.missions=today;
+}
+
+function portrait(id: CharacterId): string {
+  return `<img alt="" src="${assetUrl(IMAGE_FILES[id])}">`;
+}
+
+function quests(): void {
+  refreshDay();
+  showDialog('hub','Ежедневные задания', '<p>Засчитываются результаты завершённых боёв против ИИ.</p>'+MISSIONS.map((m,i)=>{
+    const value=profile.missions.progress[i], claimed=profile.missions.claimed[i];
+    return `<article class="quest"><strong>${m.name}</strong><span>${value} / ${m.goal}</span>
+      <progress max="${m.goal}" value="${value}"></progress><button class="button secondary" data-claim="${i}" ${claimed || value<m.goal?'disabled':''}>${claimed?'Получено':'Забрать · '+m.reward+' ⚙'}</button></article>`;
+  }).join(''));
+  dialogContents.querySelectorAll<HTMLButtonElement>('[data-claim]').forEach(button=>button.onclick=()=>{
+    refreshDay();
+    const i=Number(button.dataset.claim), m=MISSIONS[i];
+    if (!profile.missions.claimed[i] && profile.missions.progress[i]>=m.goal) {
+      profile.missions.claimed[i]=true;
+      profile.credits+=m.reward;
+      saveProfile();
+    }
+    quests();
+  });
+}
+
+function cases(reveal?:CharacterId):void {
+  const locked=CHARACTER_IDS.filter(id=>!profile.characters.includes(id));
+  showDialog('hub','Кейсы',`<div class="character-case"><img src="${assetUrl(IMAGE_FILES[SPRITES.case])}" alt="Кейс">
+    <strong>Кейс бойца</strong><span>Гайки · ${profile.credits}</span>
+    <button id="buy-character" class="button primary" ${!locked.length || profile.credits<CASE_PRICE?'disabled':''}>${locked.length?'Открыть · '+CASE_PRICE+' ⚙':'Все бойцы открыты'}</button></div>
+    ${reveal?`<div class="case-reel"><div>${[...CHARACTER_IDS,reveal].map(portrait).join('')}</div></div><p role="status">Новый боец · ${CHARACTERS[reveal].name}</p>`:''}
+    <button class="text-button" data-action="collection">Коллекция расцветок</button>`);
+  byId('buy-character').onclick=()=>{
+    if (profile.credits<CASE_PRICE || !locked.length) return;
+    const id=locked[Math.floor(Math.random()*locked.length)];
+    profile.credits-=CASE_PRICE;
+    profile.characters.push(id);
+    saveProfile();
+    cases(id);
+  };
+}
+
+skinOverride.onchange=()=>{
+  if (!skinOverride.checked) selectedStyles.forEach((id,i)=>{
+    if (!profile.characters.includes(id)) selectedStyles[i]=profile.characters.find(s=>s!==selectedStyles[1-i])!;
+  });
+  styleRenders.forEach(render=>render());
+};
+byId('hub-battle').onclick=()=>menu.classList.add('setup-open');
+byId('hub-back').onclick=()=>menu.classList.remove('setup-open');
+byId('hub-quests').onclick=quests;
+byId('hub-cases').onclick=()=>cases();
+byId('hub-profile').onclick=()=>{
+  const xp=profile.matches*20+profile.wins*30+profile.eliminations*5;
+  showDialog('hub','Профиль',`<label class="player-name">Имя игрока <input id="player-name" maxlength="30"></label>
+    <p>Уровень ${1+Math.floor(xp/100)} · ${xp%100} / 100 опыта</p><progress max="100" value="${xp%100}"></progress>
+    <p>Бои с ИИ · ${profile.matches}　 Победы · ${profile.wins}　 Устранения · ${profile.eliminations}</p>`);
+  const input=byId<HTMLInputElement>('player-name');
+  input.value=profile.name;
+  input.onchange=()=>{profile.name=input.value.trim() || 'Игрок';saveProfile();};
+};
+byId('hub-items').onclick=()=>{
+  showDialog('hub','Инвентарь',`<h3>Бойцы</h3><div class="showcase">${CHARACTER_IDS.map(id=>
+    `<article class="${profile.characters.includes(id)?'':'locked'}">${portrait(id)}<strong>${CHARACTERS[id].name}</strong><small>${profile.characters.includes(id)?id:'В кейсе'}</small></article>`).join('')}</div>
+    <h3>Доступное оружие</h3><div class="showcase">${WEAPON_IDS.map(id=>
+    `<article><img src="${assetUrl(IMAGE_FILES[weaponSprite(id)])}" alt=""><strong>${WEAPONS[id].name}</strong><small>Урон ${WEAPONS[id].damage} · Радиус ${WEAPONS[id].radius}</small></article>`).join('')}</div>`);
 };
 
 async function startRewardAd(): Promise<void> {
@@ -759,18 +837,18 @@ window.addEventListener('keydown', event => {
     selectWeapon(weapon);
     return;
   }
-  const codes = ['KeyA', 'KeyD', 'KeyW', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Backspace', 'Space'];
+  const codes = ['KeyR', 'KeyA', 'KeyD', 'KeyW', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Backspace', 'Space'];
   if (!codes.includes(event.code)) return;
   event.preventDefault();
   switch (event.code) {
     case 'ArrowLeft': case 'KeyA': move(-1); break;
     case 'ArrowRight': case 'KeyD': move(1); break;
     case 'Backspace': if (!event.repeat) battle.jump(true); break;
-    case 'Enter': case 'KeyW': if (!event.repeat) battle.jump(); break;
+    case 'Enter': case 'KeyW': case 'ArrowUp': if (!event.repeat) battle.jump(); break;
     case 'KeyE': if (!event.repeat) battle.boost(); break;
     case 'KeyQ': if (!event.repeat) changeAim({ direction: battle.aim.direction === 1 ? -1 : 1 }); break;
-    case 'ArrowUp': case 'ArrowDown': {
-      const delta = event.code === 'ArrowUp' ? 2 : -2;
+    case 'KeyR': case 'ArrowDown': {
+      const delta = event.code === 'KeyR' ? 2 : -2;
       changeAim(targetsFromAbove(battle.weapon) ? { power: battle.aim.power + delta } : { angle: battle.aim.angle + delta });
       break;
     }

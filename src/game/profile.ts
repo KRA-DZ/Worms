@@ -1,3 +1,15 @@
+import { CHARACTER_IDS, type CharacterId } from './characters';
+
+export const MISSIONS = [
+  {name:'Нанести 250 урона', goal:250, reward:20},
+  {name:'Победить в одном бою', goal:1, reward:25},
+  {name:'Сбросить врага в воду', goal:1, reward:15},
+] as const;
+
+export function dailyMissions(date = new Date()) {
+  return {day:date.toLocaleDateString('sv-SE'), progress:[0,0,0], claimed:[false,false,false]};
+}
+
 export const CASE_PRICE = 40;
 export const DUPLICATE_REFUND = 12;
 export const AD_REWARD = 12;
@@ -32,6 +44,12 @@ export const SKINS: readonly Skin[] = [
 export interface Profile {
   version: 1;
   credits: number;
+  name: string;
+  matches: number;
+  wins: number;
+  eliminations: number;
+  characters: CharacterId[];
+  missions: ReturnType<typeof dailyMissions>;
   muted: boolean;
   owned: string[];
   equipped: Record<SkinKind, string | null>;
@@ -40,7 +58,7 @@ export interface Profile {
 export const PROFILE_KEY = 'last-bolt.profile.v1';
 
 const defaultProfile = (): Profile => ({
-  version: 1, credits: 0, muted: false, owned: [], equipped: { robot: null, weapon: null },
+  version: 1, name:"Игрок", matches:0, wins:0, eliminations:0, characters:["B1","D2","E2"], missions:dailyMissions(), credits: 0, muted: false, owned: [], equipped: { robot: null, weapon: null },
 });
 
 export function readProfile(storage: Pick<Storage, 'getItem'>): Profile {
@@ -50,8 +68,18 @@ export function readProfile(storage: Pick<Storage, 'getItem'>): Profile {
     const owned = Array.isArray(saved.owned) ? SKINS.filter(skin => saved.owned?.includes(skin.id)).map(skin => skin.id) : [];
     const equipped = (kind: SkinKind): string | null =>
       SKINS.find(skin => skin.kind === kind && skin.id === saved.equipped?.[kind] && owned.includes(skin.id))?.id ?? null;
+    const defaults=defaultProfile();
+    const count=(n:unknown)=>typeof n==='number' && Number.isSafeInteger(n) && n>=0 ? n : 0;
+    const missions=defaults.missions;
+    if (saved.missions?.day===missions.day) {
+      missions.progress=MISSIONS.map((m,i)=>Math.min(m.goal,count(saved.missions?.progress?.[i])));
+      missions.claimed=MISSIONS.map((_,i)=>saved.missions?.claimed?.[i]===true);
+    }
     return {
-      version: 1,
+      version: 1, missions,
+      name:typeof saved.name==='string' && saved.name.trim()?saved.name.slice(0,30):defaults.name,
+      matches:count(saved.matches), wins:count(saved.wins), eliminations:count(saved.eliminations),
+      characters:CHARACTER_IDS.filter(id=>defaults.characters.includes(id)||(Array.isArray(saved.characters) && saved.characters.includes(id))),
       credits: Number.isSafeInteger(saved.credits) ? Math.max(0, saved.credits!) : 0,
       muted: saved.muted === true,
       owned,

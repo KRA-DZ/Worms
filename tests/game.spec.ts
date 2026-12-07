@@ -17,6 +17,7 @@ test('local match starts, changes weapons, fires and hands over control', async 
   const press = (button: Locator) => test.info().project.name === 'touch' ? button.tap() : button.click();
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('./');
+  await page.locator('#hub-battle').click();
   await expect(page.getByRole('heading', { name: 'БОЙ ЗА СВАЛКУ' })).toBeVisible();
   await press(page.getByRole('button', { name: 'Вдвоём на одном экране' }));
   await expect(page.locator('#turn-label')).toHaveText('Ход 1 · Медные');
@@ -36,13 +37,14 @@ test('local match starts, changes weapons, fires and hands over control', async 
 
 test('dry-dock and AI difficulty survive reload and an abandoned replacement prompt', async ({ page }) => {
   await page.goto('./');
+  await page.locator('#hub-battle').click();
   await expect(page.getByRole('heading', { name: 'БОЙ ЗА СВАЛКУ' })).toBeVisible();
   await page.locator('#match-settings summary').click();
   await page.getByLabel('Арена', { exact: true }).selectOption({ label: 'Сухой док' });
   await expect(page.locator('#arena-name')).toHaveText('Сухой док');
   await page.getByLabel('Сложность ИИ').selectOption({ label: 'Сложная' });
   await page.getByRole('button', { name: 'Играть против ИИ' }).click();
-  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('r');
   await expect.poll(async () => (await saved(page)).aim.angle).toBe(36);
   await page.reload();
   await page.getByRole('button', { name: 'Продолжить бой' }).click();
@@ -52,6 +54,7 @@ test('dry-dock and AI difficulty survive reload and an abandoned replacement pro
 
   await page.getByRole('button', { name: 'Пауза' }).click();
   await page.getByRole('button', { name: 'Сохранить и выйти' }).click();
+  await page.locator('#hub-battle').click();
   await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();
   await expect(page.getByRole('heading', { name: 'Начать новый бой?' })).toBeVisible();
   await page.getByRole('button', { name: 'Отмена' }).click();
@@ -61,6 +64,7 @@ test('dry-dock and AI difficulty survive reload and an abandoned replacement pro
 test('the fullscreen battle supports an air strike, team health and supply drops', async ({ page }) => {
   if (test.info().project.name === 'desktop') await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('./');
+  await page.locator('#hub-battle').click();
   await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();
   await expect(page.getByRole('timer', { name: 'Время хода' })).toHaveText(/^4[0-5]$/);
   await expect(page.locator('#steel-hp')).toHaveText('400');
@@ -112,6 +116,7 @@ test('a credited rewarded video updates the saved balance through the SDK', asyn
 
 test('AI responds and play can be paused and resumed', async ({ page }) => {
   await page.goto('./');
+  await page.locator('#hub-battle').click();
   await page.getByRole('button', { name: 'Играть против ИИ' }).click();
   await page.getByRole('button', { name: 'Пауза' }).click();
   await expect(page.getByRole('heading', { name: 'Пауза' })).toBeVisible();
@@ -147,6 +152,7 @@ test('the expanded arsenal exposes new controls, icons and keyboard shortcuts', 
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('./');
+  await page.locator('#hub-battle').click();
   await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();
   await expect(page.locator('#weapons button img')).toHaveCount(21);
   for (const [name, id] of [
@@ -178,6 +184,7 @@ test('the expanded arsenal exposes new controls, icons and keyboard shortcuts', 
 
 test('dragging inspects the map without firing; right click opens inventory and release fires', async ({ page }) => {
   await page.goto('./');
+  await page.locator('#hub-battle').click();
   await page.locator('#play-local').click();
   const view = page.viewportSize()!;
   const x = view.width * .66, y = view.height * .45;
@@ -201,6 +208,7 @@ test('dragging inspects the map without firing; right click opens inventory and 
 
 test('inventory freezes a custom clock and tactile tools expose their category and retreat', async ({page}) => {
   await page.goto('./');
+  await page.locator('#hub-battle').click();
   await page.locator('#match-settings summary').click();
   await page.locator('#turn-duration').selectOption('60');
   await page.locator('#play-local').click();
@@ -227,6 +235,7 @@ test('inventory freezes a custom clock and tactile tools expose their category a
 
 test('jetpack flies with WASD, cancels with Space and keeps the attack', async ({ page }) => {
   await page.goto('./');
+  await page.locator('#hub-battle').click();
   await page.locator('#play-local').click();
   await expect(page.locator('#match-clock')).toContainText('5:00');
   const before = await saved(page);
@@ -242,4 +251,32 @@ test('jetpack flies with WASD, cancels with Space and keeps the attack', async (
   await expect(page.locator('#inventory-toggle')).toBeEnabled();
   await fire(page);
   await expect.poll(async () => (await saved(page)).phase).not.toBe('aim');
+});
+
+test('hub persists a player name, one quest payout and a case unlock',async ({page})=>{
+  await page.addInitScript(()=>{
+    if (localStorage.getItem('last-bolt.profile.v1')) return;
+    localStorage.setItem('last-bolt.profile.v1',JSON.stringify({version:1,credits:20,
+      missions:{day:new Date().toLocaleDateString('sv-SE'),progress:[250,0,0],claimed:[false,false,false]}}));
+  });
+  await page.goto('./');
+  await page.locator('#hub-profile').click();
+  await page.locator('#player-name').fill('Лис');
+  await page.locator('#player-name').press('Tab');
+  await page.locator('#dialog-close').click();
+  await page.locator('#hub-quests').click();
+  const claim=page.locator('[data-claim="0"]');
+  await claim.click();
+  await expect(claim).toBeDisabled();
+  await page.locator('#dialog-close').click();
+  await page.locator('#hub-cases').click();
+  await page.locator('#buy-character').click();
+  await expect(page.getByRole('status')).toContainText('Новый боец');
+  await page.reload();
+  await expect(page.locator('#credits')).toHaveText('0');
+  await page.locator('#hub-profile').click();
+  await expect(page.locator('#player-name')).toHaveValue('Лис');
+  await page.locator('#dialog-close').click();
+  await page.locator('#hub-items').click();
+  await expect(page.locator('.showcase').first().locator('article:not(.locked)')).toHaveCount(4);
 });

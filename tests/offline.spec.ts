@@ -24,6 +24,7 @@ test('a single downloaded HTML opens the styled menu and starts a battle without
   await expect(page.locator('#menu')).toHaveCSS('background-image', /linear-gradient/);
   await expect.poll(() => page.locator('.team-style img').first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await expect(page.locator('#game canvas')).toBeVisible();
+  await page.locator('#hub-battle').click();
   await page.locator('#match-settings summary').click();
   await page.getByLabel('Арена', { exact: true }).selectOption('dry-dock');
   await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();

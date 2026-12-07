@@ -37,11 +37,15 @@ export function airPower(width: number, x: number): number {
   return 10 + 90 * (x - 16) / (width - 32);
 }
 
+export function directFire(weapon: WeaponId): boolean {
+  return ['bolt','prism','flame','drill','bat','prod'].includes(weapon);
+}
+
 export function launch(robot: Target, aim: Aim, weapon: WeaponId, width: number): Shot {
   const angle = aim.angle * Math.PI / 180;
   const overhead = targetsFromAbove(weapon);
   const crawler = weapon === 'scarab';
-  const speed = WEAPONS[weapon].speed * (0.25 + 0.75 * aim.power / 100);
+  const speed = WEAPONS[weapon].speed * (weapon === 'bolt' || weapon === 'flame' ? 1 : 0.25 + 0.75 * aim.power / 100);
   return {
     x: overhead ? airTarget(width, aim.power) : robot.x + aim.direction * (crawler || weapon === 'prism' ? 8 : 10 + 24 * Math.cos(angle)),
     y: overhead ? -32 : robot.y - (crawler ? 9 : 24 + 24 * Math.sin(angle)),
