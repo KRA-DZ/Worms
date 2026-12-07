@@ -151,7 +151,6 @@ const field = new Field({
     gameReady = true;
     byId('loading').hidden = true;
     menu.hidden = false;
-  menu.classList.remove("setup-open");
   document.body.classList.remove('in-battle');
     updateProfile();
     refreshSaveMenu();
@@ -362,7 +361,6 @@ function goHome(): void {
   refreshSaveMenu();
   closeDialog();
   menu.hidden = false;
-  menu.classList.remove("setup-open");
   document.body.classList.remove('in-battle');
   controls.hidden = true;
   byId('score').hidden = true;
@@ -374,7 +372,7 @@ function goHome(): void {
   byId('match-mode').textContent = '';
   field.menu(arena);
   syncPause();
-  (savedBattle ? resumeButton : byId('hub-battle')).focus();
+  (savedBattle ? resumeButton : byId('play-ai')).focus();
 }
 
 function updateBattle(battle: Battle): void {
@@ -508,6 +506,12 @@ function renderCollection(message = ''): void {
   });
   const odds = RARITIES.map(rarity => `<span style="--rarity:${rarity.color}">${rarity.name} <strong>${rarity.chance}%</strong></span>`).join('');
   showDialog('collection', 'Коллекция', `
+    <nav class="dialog-actions" aria-label="Разделы коллекции">
+      <button class="text-button" data-action="profile">Профиль</button>
+      <button class="text-button" data-action="items">Инвентарь</button>
+      <button class="text-button" data-action="quests">Задания</button>
+      <button class="text-button" data-action="cases">Кейсы</button>
+    </nav>
     <div class="case">
       <img class="case-art" src="${assetUrl(IMAGE_FILES[SPRITES.case])}" alt="" />
       <div><h3>Ящик со свалки</h3><span class="fine">Твой баланс <strong class="accent">${profile.credits} ◆</strong></span></div>
@@ -636,11 +640,7 @@ skinOverride.onchange=()=>{
   });
   styleRenders.forEach(render=>render());
 };
-byId('hub-battle').onclick=()=>menu.classList.add('setup-open');
-byId('hub-back').onclick=()=>menu.classList.remove('setup-open');
-byId('hub-quests').onclick=quests;
-byId('hub-cases').onclick=()=>cases();
-byId('hub-profile').onclick=()=>{
+function showPlayerProfile(): void {
   const xp=profile.matches*20+profile.wins*30+profile.eliminations*5;
   showDialog('hub','Профиль',`<label class="player-name">Имя игрока <input id="player-name" maxlength="30"></label>
     <p>Уровень ${1+Math.floor(xp/100)} · ${xp%100} / 100 опыта</p><progress max="100" value="${xp%100}"></progress>
@@ -648,13 +648,14 @@ byId('hub-profile').onclick=()=>{
   const input=byId<HTMLInputElement>('player-name');
   input.value=profile.name;
   input.onchange=()=>{profile.name=input.value.trim() || 'Игрок';saveProfile();};
-};
-byId('hub-items').onclick=()=>{
+}
+
+function showOwnedItems(): void {
   showDialog('hub','Инвентарь',`<h3>Бойцы</h3><div class="showcase">${CHARACTER_IDS.map(id=>
     `<article class="${profile.characters.includes(id)?'':'locked'}">${portrait(id)}<strong>${CHARACTERS[id].name}</strong><small>${profile.characters.includes(id)?id:'В кейсе'}</small></article>`).join('')}</div>
     <h3>Доступное оружие</h3><div class="showcase">${WEAPON_IDS.map(id=>
     `<article><img src="${assetUrl(IMAGE_FILES[weaponSprite(id)])}" alt=""><strong>${WEAPONS[id].name}</strong><small>Урон ${WEAPONS[id].damage} · Радиус ${WEAPONS[id].radius}</small></article>`).join('')}</div>`);
-};
+}
 
 async function startRewardAd(): Promise<void> {
   if (!platform || adPending) return;
@@ -705,6 +706,10 @@ dialog.addEventListener('click', event => {
   if (!button || button.disabled) return;
   switch (button.dataset.action) {
     case 'help': help(); break;
+    case 'profile': showPlayerProfile(); break;
+    case 'items': showOwnedItems(); break;
+    case 'quests': quests(); break;
+    case 'cases': cases(); break;
     case 'collection': renderCollection(); break;
     case 'sound':
       byId('sound-button').click();

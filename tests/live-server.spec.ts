@@ -44,7 +44,6 @@ test('Go Live can open the ready game from files in the repository checkout', as
     await expect(page.locator('html')).toHaveAttribute('data-live-reload', 'on');
     await expect(page.getByRole('heading', { name: 'БОЙ ЗА СВАЛКУ' })).toBeVisible();
     await expect(page.locator('#menu')).toHaveCSS('background-image', /linear-gradient/);
-    await page.locator('#hub-battle').click();
     const teams = page.locator('.team-style');
     await teams.first().getByRole('button', { name: /следующий/ }).click();
     await expect(teams.first()).toContainText('D2 — Рыцарь в кастрюле');
