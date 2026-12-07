@@ -604,7 +604,7 @@ export class Field extends Phaser.Scene {
       const startX = x + dx * Math.cos(bodyRotation) - dy * Math.sin(bodyRotation);
       const startY = y + dx * Math.sin(bodyRotation) + dy * Math.cos(bodyRotation);
       held.setVisible(!flying);
-      const weapon = isActive ? battle.weapon : 'bolt';
+      const weapon = isActive ? (battle.rope ? 'rope' : battle.weapon) : 'bolt';
       const base = weaponSprite(weapon);
       const skinTint = robot.team === 0 ? this.weaponSkin?.tint : teamColors[1];
       const heldTexture = weapon === 'bolt' && skinTint !== undefined ? this.recolorTexture(base, skinTint) : base;
@@ -637,16 +637,18 @@ export class Field extends Phaser.Scene {
         }
       }
 
+      if (flying) {
+        this.overlay(weaponSprite('jetpack'), x - robot.facing * 17, y - 20, 1.9)
+          .setScale(32 / this.textures.getFrame(weaponSprite('jetpack')).height)
+          .setFlipX(robot.facing < 0);
+      }
+
       if (!this.battle) return;
       graphics.fillStyle(0x24212a, 0.9).fillRect(x - 21, y - 55, 42, 7);
       graphics.fillStyle(color).fillRect(x - 19, y - 53, Math.round(robot.hp * 0.38), 3);
       label.setText(`${this.nicknames[index]} · ${robot.hp}`).setPosition(x, y - 66);
       this.drawLabelPill(graphics, label);
       if (flying) {
-        const nozzle = x - robot.facing * 12;
-        const flame = y + 9 + Math.sin(time * .08) * 5;
-        graphics.fillStyle(0xff713b).fillTriangle(nozzle - 5, y - 16, nozzle + 5, y - 16, nozzle, flame);
-        graphics.fillStyle(0xffef9c).fillTriangle(nozzle - 2, y - 15, nozzle + 2, y - 15, nozzle, flame - 7);
         graphics.fillStyle(0x24212a).fillRect(x - 21, y - 47, 42, 6);
         graphics.fillStyle(0xffb95c).fillRect(x - 19, y - 45, 38 * battle.jetpackFuel / JETPACK_FUEL, 2);
       }
@@ -728,7 +730,7 @@ export class Field extends Phaser.Scene {
     if (battle.projectile) {
       const { x, y } = battle.projectile;
       const weapon = battle.projectile.weapon;
-      const rocket = weapon === 'bolt' || weapon === 'hammer';
+      const rocket = weapon === 'bolt' || weapon === 'hammer' || weapon === 'homing';
       if (!this.paused) {
         this.trail.push({ x, y });
         if (this.trail.length > (rocket ? 28 : 10) && battle.projectile.weapon !== 'prism') this.trail.shift();

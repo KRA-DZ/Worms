@@ -20,11 +20,9 @@ export function drawShot(
     sprite.setVisible(false);
     return;
   }
-  if (weapon === 'boomerang') {
-    sprite.setVisible(false);
-    const angle=age*20, tip=(offset:number)=>({x:x+16*Math.cos(angle+offset),y:y+16*Math.sin(angle+offset)});
-    graphics.lineStyle(7,0x493243).lineBetween(tip(0).x,tip(0).y,x,y).lineBetween(x,y,tip(1.6).x,tip(1.6).y);
-    graphics.lineStyle(4,0xffc15b).lineBetween(tip(0).x,tip(0).y,x,y).lineBetween(x,y,tip(1.6).x,tip(1.6).y);
+  if (weapon === 'boomerang' || weapon === 'homing') {
+    const rotation = weapon === 'boomerang' ? age * 20 : Math.atan2(vy, vx);
+    sprite.setScale(32 / Math.max(sprite.width, sprite.height)).setRotation(rotation);
     return;
   }
   if (weapon === 'prism') {

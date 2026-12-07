@@ -149,6 +149,19 @@ test('the expanded arsenal exposes new controls, icons and keyboard shortcuts', 
   await page.goto('./');
   await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();
   await expect(page.locator('#weapons button img')).toHaveCount(21);
+  for (const [name, id] of [
+    ['Самонаводящаяся ракета', 'homing'], ['Бумеранг', 'boomerang'], ['Огнемёт', 'flame'],
+    ['Верёвка-кошка', 'rope'], ['Телепорт', 'teleport'], ['Реактивный ранец', 'jetpack'],
+    ['Тык', 'prod'], ['Бита', 'bat'], ['Бур', 'drill'],
+  ]) {
+    const icon = page.locator(`#weapons button[aria-label="${name}"] img`);
+    await expect(icon).toHaveAttribute('src', `./assets/sprites/weapon_${id}.png`);
+    expect(await icon.evaluate(async (image: HTMLImageElement) => {
+      await image.decode();
+      return image.naturalWidth;
+    })).toBeGreaterThan(0);
+  }
+
   await choose(page, 'Криосфера');
   await expect(page.locator('#slag-fuse')).toHaveValue('2');
   await choose(page, 'Скарабей');
