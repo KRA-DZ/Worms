@@ -37,6 +37,7 @@ test('local match starts, changes weapons, fires and hands over control', async 
 test('shipyard and AI difficulty survive reload and an abandoned replacement prompt', async ({ page }) => {
   await page.goto('./');
   await expect(page.getByRole('heading', { name: 'БОЙ ЗА СВАЛКУ' })).toBeVisible();
+  await page.locator('#match-settings summary').click();
   await page.getByLabel('Арена', { exact: true }).selectOption({ label: 'Старая верфь' });
   await expect(page.locator('#arena-name')).toHaveText('Старая верфь');
   await page.getByLabel('Сложность ИИ').selectOption({ label: 'Сложная' });
@@ -63,7 +64,9 @@ test('the fullscreen battle supports an air strike, team health and supply drops
   await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();
   await expect(page.getByRole('timer', { name: 'Время хода' })).toHaveText(/^4[0-5]$/);
   await expect(page.locator('#steel-hp')).toHaveText('400');
-  await expect(page.locator('#supply-caption')).toHaveText('Аирдроп · ход 3');
+  const supply = page.locator('#supply-caption');
+  await expect(supply).toHaveText(/^Аирдроп · ход [34]$/);
+  const dropTurn = Number((await supply.textContent())?.at(-1));
   const viewport = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
   const canvas = page.locator('#game canvas');
   const box = await canvas.boundingBox();
@@ -75,7 +78,12 @@ test('the fullscreen battle supports an air strike, team health and supply drops
   await page.getByRole('button', { name: 'Начать ход' }).click();
   await fire(page);
   await expect(page.getByRole('heading', { name: 'Ход команды «Медные»' })).toBeVisible();
-  await expect(page.locator('#supply-caption')).toHaveText('Аирдроп · 1 на арене');
+  if (dropTurn === 4) {
+    await page.getByRole('button', { name: 'Начать ход' }).click();
+    await fire(page);
+    await expect(page.getByRole('heading', { name: 'Ход команды «Стальные»' })).toBeVisible();
+  }
+  await expect(supply).toHaveText('Аирдроп · 1 на арене');
 });
 
 test('a credited rewarded video updates the saved balance through the SDK', async ({ page }) => {
@@ -140,7 +148,7 @@ test('the expanded arsenal exposes new controls, icons and keyboard shortcuts', 
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('./');
   await page.getByRole('button', { name: 'Вдвоём на одном экране' }).click();
-  await expect(page.locator('#weapons button img')).toHaveCount(15);
+  await expect(page.locator('#weapons button img')).toHaveCount(16);
   await choose(page, 'Криосфера');
   await expect(page.locator('#slag-fuse')).toHaveValue('2');
   await choose(page, 'Скарабей');
@@ -180,6 +188,7 @@ test('dragging inspects the map without firing; right click opens inventory and 
 
 test('inventory freezes a custom clock and tactile tools expose their category and retreat', async ({page}) => {
   await page.goto('./');
+  await page.locator('#match-settings summary').click();
   await page.locator('#turn-duration').selectOption('60');
   await page.locator('#play-local').click();
   await page.keyboard.press('Tab');
@@ -201,4 +210,23 @@ test('inventory freezes a custom clock and tactile tools expose their category a
   await page.keyboard.press('Enter');
   await expect.poll(async()=> (await saved(page)).fuel).toBe(170);
   await expect(page.locator('#inventory-toggle')).toBeDisabled();
+});
+
+test('jetpack flies with WASD, cancels with Space and keeps the attack', async ({ page }) => {
+  await page.goto('./');
+  await page.locator('#play-local').click();
+  await expect(page.locator('#match-clock')).toContainText('5:00');
+  const before = await saved(page);
+  await choose(page, 'Реактивный ранец');
+  await page.keyboard.press('Space');
+  await expect.poll(async () => (await saved(page)).jetpackFuel).toBeGreaterThan(0);
+  await page.keyboard.down('KeyW');
+  await expect.poll(async () => (await saved(page)).robots[before.activeId].y).toBeLessThan(before.robots[before.activeId].y - 24);
+  await page.keyboard.up('KeyW');
+  await page.keyboard.press('Space');
+  await expect.poll(async () => (await saved(page)).jetpackFuel).toBe(0);
+  expect((await saved(page)).ammo.map((ammo: { jetpack: number }) => ammo.jetpack)).toEqual([1, 1]);
+  await expect(page.locator('#inventory-toggle')).toBeEnabled();
+  await fire(page);
+  await expect.poll(async () => (await saved(page)).phase).not.toBe('aim');
 });

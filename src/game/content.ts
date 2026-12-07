@@ -30,7 +30,7 @@ export const WEAPONS = {
     bounce: false, fuse: 5.2, color: 0xe7a1ff,
   },
   mine: {
-    name: 'Мина', hint: 'Взводится со следующего хода и срабатывает рядом с роботом', speed: 515,
+    name: 'Мина', hint: 'Взводится со следующего хода. Робот в радиусе 45 px запускает отсчёт 1,8 с', speed: 515,
     gravity: 1.1, wind: 0.5, radius: 68, damage: 68, charges: 1,
     bounce: false, fuse: 4.5, color: 0xf6a052,
   },
@@ -71,11 +71,12 @@ export const WEAPONS = {
   },
   prod: { name: 'Тык', hint: 'Сдвигает противника без урона', speed: 0, gravity: 0, wind: 0, radius: 40, damage: 0, charges: Infinity, bounce: false, fuse: 0, color: 0xffc867 },
   bat: { name: 'Бита', hint: 'Отбрасывает ближайшего бойца под углом около 35°', speed: 0, gravity: 0, wind: 0, radius: 51, damage: 25, charges: 3, bounce: false, fuse: 0, color: 0xec9071 },
+  jetpack: { name: 'Реактивный ранец', hint: 'Стрелки или WASD — полёт, пробел — сброс', speed: 0, gravity: 0, wind: 0, radius: 0, damage: 0, charges: 2, bounce: false, fuse: 0, color: 0xffae55 },
   drill: { name: 'Бур', hint: 'Прокладывает проход в направлении прицела за 2,5 секунды', speed: 0, gravity: 0, wind: 0, radius: 34, damage: 0, charges: 3, bounce: false, fuse: 0, color: 0x85e6de },
 } as const;
 
 export type WeaponId = keyof typeof WEAPONS;
-export const LIMITED_WEAPONS = ['slag', 'hammer', 'magnet', 'mine', 'air', 'toaster', 'cluster', 'frost', 'scarab', 'prism', 'stamp', 'bat', 'drill'] as const;
+export const LIMITED_WEAPONS = ['slag', 'hammer', 'magnet', 'mine', 'air', 'toaster', 'cluster', 'frost', 'scarab', 'prism', 'stamp', 'bat', 'drill', 'jetpack'] as const;
 export type LimitedWeapon = typeof LIMITED_WEAPONS[number];
 export const WEAPON_IDS: readonly WeaponId[] = ['bolt', ...LIMITED_WEAPONS, 'prod'];
 

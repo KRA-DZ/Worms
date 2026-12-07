@@ -3,6 +3,13 @@ import type { Terrain } from './terrain';
 
 export const STEP = 1 / 120;
 export const ROBOT_HEIGHT = 45;
+export const JETPACK_FUEL = 5;
+
+export function jetpackVelocity(vx: number, vy: number, input: Point): Point {
+  const scale = 185 / Math.max(1, Math.hypot(input.x, input.y));
+  const blend = Math.min(1, 9 * STEP);
+  return { x: vx + (input.x * scale - vx) * blend, y: vy + (input.y * scale - vy) * blend };
+}
 const GRAVITY = 460;
 
 export interface Point { x: number; y: number }
@@ -47,12 +54,15 @@ export function launch(robot: Target, aim: Aim, weapon: WeaponId, width: number)
   };
 }
 
-export function advanceShot(shot: Shot, terrain: Terrain, robots: readonly Target[], wind: number): ShotResult {
+export function advanceShot(shot: Shot, terrain: Terrain, robots: readonly Target[], wind: number, hitObject?: (point: Point) => boolean): ShotResult {
   const weapon = WEAPONS[shot.weapon];
   const timedGrenade = shot.weapon === 'slag' || shot.weapon === 'cluster';
   const fuse = shot.fuse ?? weapon.fuse;
   shot.age += STEP;
-  if (shot.weapon === 'scarab') return advanceScarab(shot, terrain, robots);
+  if (shot.weapon === 'scarab') {
+    const result = advanceScarab(shot, terrain, robots);
+    return hitObject?.(shot) ? 'impact' : result;
+  }
   if ((timedGrenade || shot.weapon === 'frost') && shot.age + 1e-9 >= fuse) return 'impact';
   shot.vx += wind * weapon.wind * STEP;
   shot.vy += GRAVITY * weapon.gravity * STEP;
@@ -65,6 +75,8 @@ export function advanceShot(shot: Shot, terrain: Terrain, robots: readonly Targe
     shot.x = startX + shot.vx * time;
     shot.y = startY + shot.vy * time;
     if (shot.x < -72 || shot.x > terrain.arena.width + 72 || shot.y > terrain.arena.height + 28) return 'miss';
+
+    if (hitObject?.(shot)) return 'impact';
 
     for (const robot of timedGrenade ? [] : robots) {
       if (robot.hp <= 0 || (robot.id === shot.shooter && shot.age < 0.25)) continue;

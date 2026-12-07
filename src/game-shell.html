@@ -11,10 +11,6 @@
 <body>
   <main class="shell">
     <header class="masthead">
-      <div class="brand">
-        <img id="brand-robot" alt="" width="42" height="42" />
-        <span>ПОСЛЕДНИЙ <strong>БОЛТ</strong></span>
-      </div>
       <div class="header-actions">
         <button id="collection-button" class="chip balance" type="button" aria-label="Открыть коллекцию">
           <span class="credit-icon" aria-hidden="true">◆</span><span id="credits">0</span><span class="collection-label">Коллекция</span>
@@ -40,23 +36,33 @@
         <div id="loading" class="loading" role="status">Загрузка арены…</div>
         <div id="menu" class="menu" hidden>
           <div class="menu-content">
-            <h1>БОЙ ЗА<br /><em>СВАЛКУ</em></h1>
-            <p>Пошаговая дуэль роботов<br class="menu-break" /> на разрушаемой арене.</p>
-            <div class="match-setup">
-              <label><span id="arena-label">Арена</span><select id="arena-select" aria-labelledby="arena-label"></select></label>
-              <label><span id="difficulty-label">Сложность ИИ</span><select id="difficulty-select" aria-labelledby="difficulty-label"></select></label>
-              <label>Время хода<select id="turn-duration"><option value="30">30 с</option><option value="45" selected>45 с</option><option value="60">60 с</option></select></label>
-              <label>Бойцов в команде<select id="squad-select"><option value="4" selected>4 робота</option><option value="3">3 робота</option><option value="2">2 робота</option></select></label>
+            <div class="menu-start">
+              <h1>БОЙ ЗА <em>СВАЛКУ</em></h1>
+              <div class="menu-actions">
+                <button id="resume-match" class="button primary" type="button" hidden>Продолжить бой</button>
+                <button id="play-ai" class="button primary" type="button"><span class="play-icon triangle" aria-hidden="true"></span> Играть против ИИ</button>
+                <button id="play-local" class="button secondary" type="button"><span class="play-icon" aria-hidden="true">▣</span> Вдвоём на одном экране</button>
+              </div>
             </div>
-            <div id="team-styles" class="team-styles" aria-label="Стили команд"></div>
-            <div class="menu-actions">
-              <button id="resume-match" class="button primary" type="button" hidden>Продолжить бой</button>
-              <button id="play-ai" class="button primary" type="button"><span class="play-icon triangle" aria-hidden="true"></span> Играть против ИИ</button>
-              <button id="play-local" class="button secondary" type="button"><span class="play-icon" aria-hidden="true">▣</span> Вдвоём на одном экране</button>
+            <div class="menu-bottom">
+              <details id="match-settings" class="menu-settings">
+                <summary>Настройки боя</summary>
+                <div class="match-setup">
+                  <label><span id="arena-label">Арена</span><select id="arena-select" aria-labelledby="arena-label"></select></label>
+                  <label><span id="difficulty-label">Сложность ИИ</span><select id="difficulty-select" aria-labelledby="difficulty-label"></select></label>
+                  <label>Время хода<select id="turn-duration"><option value="30">30 с</option><option value="45" selected>45 с</option><option value="60">60 с</option></select></label>
+                  <label>До подъёма воды<select id="match-duration"><option value="180">3 мин</option><option value="300" selected>5 мин</option><option value="480">8 мин</option></select></label>
+                  <label>Бойцов в команде<select id="squad-select"><option value="4" selected>4 робота</option><option value="3">3 робота</option><option value="2">2 робота</option></select></label>
+                </div>
+              </details>
+              <div id="team-styles" class="team-styles" aria-label="Стили команд">
+                <span class="versus" aria-hidden="true">VS</span>
+              </div>
             </div>
           </div>
         </div>
         <div id="turn-caption" class="turn-caption" hidden><span id="turn-label"></span><span id="active-robot"></span><span id="wind" role="img"><i></i><b></b></span></div>
+        <div id="match-clock" class="match-clock" role="status" hidden></div>
         <div id="supply-caption" class="supply-caption" hidden></div>
       </div>
 
@@ -86,10 +92,6 @@
           </button>
         </div>
       </section>
-      <footer id="landing-footer" class="landing-footer">
-        <span class="keyboard-hint"><kbd>A</kbd> <kbd>D</kbd> Ходьба <kbd>Space</kbd> Выстрел</span>
-        <button class="text-button" id="footer-help" type="button">Как играть</button>
-      </footer>
     </section>
   </main>
 

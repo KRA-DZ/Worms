@@ -52,8 +52,7 @@ export class BattleHazards {
         if (!robot.hp || robot.x < pool.x || robot.x > pool.x+pool.width ||
             robot.y < pool.y || robot.y > pool.y+pool.depth+8) continue;
         const damage = Math.min(robot.hp,pool.kind === 'acid' ? 4 : 6);
-        robot.hp -= damage;
-        battle.effects.push({type:'damage',x:robot.x,y:robot.y-35,value:damage});
+        battle.damageRobot(robot, damage, robot.y - 35);
         if (terrain.solid(robot.x,robot.y+2)) terrain.carve(robot.x,robot.y+2,8);
       }
     }

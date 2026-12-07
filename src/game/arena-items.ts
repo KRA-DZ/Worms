@@ -2,12 +2,14 @@ import type { Point } from './ballistics';
 import type { LimitedWeapon, WeaponId } from './content';
 import type { Terrain } from './terrain';
 
-export const SUPPLY_INTERVAL = 3;
+export const MIN_SUPPLY_INTERVAL = 2;
+export const MAX_SUPPLY_INTERVAL = 3;
 export const REPAIR_HP = 35;
-export const MINE_TRIGGER = 26;
+export const MINE_TRIGGER = 45;
+export const MINE_FUSE = 1.8;
 
-export type Supply = Point & ({ kind: 'repair' } | { kind: 'ammo'; weapon: LimitedWeapon });
-export type Mine = Point & { armsAt: number };
+export type Supply = Point & { dropX?: number; descent?: number } & ({ kind: 'repair' } | { kind: 'ammo'; weapon: LimitedWeapon });
+export type Mine = Point & { armsAt: number; fuse?: number };
 
 export function blastPoints(weapon: WeaponId, point: Point, terrain: Terrain): Point[] {
   if (weapon === 'stamp') return [0, 45, 90]

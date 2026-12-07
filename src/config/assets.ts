@@ -20,6 +20,7 @@ export const SPRITES = {
 } as const;
 
 const weaponArtwork: Partial<Record<WeaponId, string>> = {
+  jetpack: 'hammer',
   prod: 'magnet', bat: 'hammer', drill: 'bolt',
   prism: 'chameleon',
   frost: 'snow_globe',
@@ -30,7 +31,7 @@ const weaponArtwork: Partial<Record<WeaponId, string>> = {
 };
 
 export const weaponSprite = (weapon: WeaponId): string => 'weapon_' + (weaponArtwork[weapon] ?? weapon);
-const ranged = WEAPON_IDS.filter(id => id !== 'prod' && id !== 'bat' && id !== 'drill');
+const ranged = WEAPON_IDS.filter(id => id !== 'prod' && id !== 'bat' && id !== 'drill' && id !== 'jetpack');
 export const projectileSprite = (weapon: WeaponId): string => 'projectile_' + (weaponArtwork[weapon] ?? weapon);
 export const blastSprite = (weapon: WeaponId): string => 'blast_' + weapon;
 export const arenaBackdrop = (arena: Arena): string => 'background_' + (arena.landscape ?? arena.background);

@@ -2,7 +2,6 @@ import { tacticalArena } from './game/tactical-arena';
 import { CHARACTERS, CHARACTER_IDS, DEFAULT_STYLES, type CharacterId } from './game/characters';
 import Phaser from 'phaser';
 import { Battle, BOOST_COST, MAX_TURNS, type Mode } from './game/battle';
-import { SUPPLY_INTERVAL } from './game/arena-items';
 import { MATCH_KEY, MatchSlot } from './game/battle-save';
 import { acceptsFuse, arenaWithSquads, targetsFromAbove, AI_DIFFICULTIES, ARENAS, TEAMS, WEAPONS, WEAPON_IDS, type Arena, type Difficulty, type Direction, type WeaponId } from './game/content';
 import { arenaBackdrop, IMAGE_FILES, SPRITES, weaponSprite } from './config/assets';
@@ -11,7 +10,7 @@ import {
   AD_REWARD, CASE_PRICE, DUPLICATE_REFUND, FIGHT_REWARD, PROFILE_KEY, RARITIES, SKINS,
   openCase, readProfile,
 } from './game/profile';
-import { Sound } from './game/sound';
+import { Sound } from './game/audio';
 import { connectYandex, watchAd } from './platform/yandex';
 import { assetUrl } from './platform/assets';
 import './style.css';
@@ -21,9 +20,7 @@ function byId<T extends HTMLElement = HTMLElement>(id: string): T {
 }
 
 const copperArt = assetUrl(IMAGE_FILES[SPRITES.copper]);
-byId<HTMLImageElement>('brand-robot').src = copperArt;
 byId<HTMLLinkElement>('game-icon').href = copperArt;
-document.documentElement.style.setProperty('--menu-robot', `url("${assetUrl(IMAGE_FILES[SPRITES.steel])}")`);
 
 const menu = byId('menu');
 const title = byId('dialog-title');
@@ -38,6 +35,8 @@ const difficultySelect = byId<HTMLSelectElement>('difficulty-select');
 const resumeButton = byId<HTMLButtonElement>('resume-match');
 const boost = byId<HTMLButtonElement>('boost');
 const supplyCaption = byId('supply-caption');
+const matchClock = byId('match-clock');
+const flightKeys = new Set<string>();
 
 const selectedStyles: [CharacterId, CharacterId] = [...DEFAULT_STYLES];
 TEAMS.forEach((team, index) => {
@@ -47,7 +46,7 @@ TEAMS.forEach((team, index) => {
   const title = `Команда ${index + 1} · ${team.name}`;
   panel.setAttribute('aria-label', title);
   panel.innerHTML = `<strong>${title}</strong><div><button type="button" aria-label="${title}, предыдущий стиль">‹</button>
-    <img alt="" width="58" height="58"><button type="button" aria-label="${title}, следующий стиль">›</button></div>
+    <img alt="" width="96" height="96"><button type="button" aria-label="${title}, следующий стиль">›</button></div>
     <span aria-live="polite"></span>`;
   const render = () => {
     const id = selectedStyles[index];
@@ -60,7 +59,9 @@ TEAMS.forEach((team, index) => {
     selectedStyles[index] = choices[(next + choices.length) % choices.length];
     render();
   });
-  byId('team-styles').append(panel);
+  const versus = byId('team-styles').querySelector('.versus')!;
+  if (index === 0) versus.before(panel);
+  else versus.after(panel);
   render();
 });
 
@@ -108,7 +109,7 @@ const categories: [string, WeaponId[]][] = [
   ['Огнестрел', ['bolt','prism','magnet','toaster','hammer']],
   ['Ближний бой', ['prod','bat']],
   ['Авиаудары', ['air','stamp']],
-  ['Инструменты', ['drill']],
+  ['Инструменты', ['drill', 'jetpack']],
 ];
 let inspected: WeaponId | null = null;
 for (const [name, ids] of categories) {
@@ -208,7 +209,11 @@ function syncPause(): void {
   if (field.paused) {
     field.cancelCharge();
     inventory(false);
-    if (battle) battle.moveDirection = 0;
+    flightKeys.clear();
+    if (battle) {
+      battle.moveDirection = 0;
+      battle.flightInput = { x: 0, y: 0 };
+    }
     sound.suspend();
   } else if (battle) {
     sound.unlock();
@@ -264,7 +269,7 @@ function refreshSaveMenu(): void {
 function checkpoint(battle: Battle, force = false): void {
   if (battle.phase === 'finished' || saveInterrupted) return;
   const time = performance.now();
-  const phase = `${battle.turn}:${battle.phase}`;
+  const phase = `${battle.turn}:${battle.phase}:${battle.jetpackFuel > 0}`;
   if (!force && phase === checkpointPhase && time - checkpointAt < 1000) return;
   const result = matchSlot.save(battle);
   checkpointAt = time;
@@ -286,7 +291,9 @@ function handoff(battle: Battle): void {
 function startNew(mode: Mode): void {
   const difficulty = mode === 'ai' ? difficultySelect.value as Difficulty : 'normal';
   const arena = tacticalArena(arenaWithSquads(selectedArena(), Number(squadSelect.value)), Math.floor(Math.random()*0x100000000));
-  enterBattle(new Battle(mode, arena, Math.random, difficulty, [...selectedStyles], Number(byId<HTMLSelectElement>('turn-duration').value)));
+  const turnSeconds = Number(byId<HTMLSelectElement>('turn-duration').value);
+  const matchSeconds = Number(byId<HTMLSelectElement>('match-duration').value);
+  enterBattle(new Battle(mode, arena, Math.random, difficulty, [...selectedStyles], turnSeconds, matchSeconds));
 }
 
 function requestNew(mode: Mode): void {
@@ -311,13 +318,13 @@ function enterBattle(battle: Battle, resume = false): void {
   checkpointAt = -Infinity;
   checkpointPhase = '';
   byId<HTMLSelectElement>('turn-duration').value = String(battle.turnSeconds);
+  byId<HTMLSelectElement>('match-duration').value = String(battle.matchSeconds);
   arenaSelect.value = battle.arena.id;
   squadSelect.value = String(battle.arena.spawn[0].length);
   if (battle.mode === 'ai') difficultySelect.value = battle.difficulty;
   showArena(battle.arena);
   menu.hidden = true;
   document.body.classList.add('in-battle');
-  byId('landing-footer').hidden = true;
   controls.hidden = false;
   byId('score').hidden = false;
   turnCaption.hidden = false;
@@ -340,11 +347,12 @@ function goHome(): void {
   closeDialog();
   menu.hidden = false;
   document.body.classList.remove('in-battle');
-  byId('landing-footer').hidden = false;
   controls.hidden = true;
   byId('score').hidden = true;
   turnCaption.hidden = true;
   supplyCaption.hidden = true;
+  matchClock.hidden = true;
+  flightKeys.clear();
   byId('pause-button').hidden = true;
   byId('match-mode').textContent = '';
   field.menu(arena);
@@ -390,7 +398,13 @@ function updateBattle(battle: Battle): void {
   wind.style.setProperty('--speed', `${1.4 - strength / 45}s`);
   wind.style.setProperty('--dir', battle.wind < 0 ? '-1' : '1');
   wind.style.setProperty('--length', `${4 + strength * .7}px`);
-  const nextDrop = (Math.floor(battle.turn / SUPPLY_INTERVAL) + 1) * SUPPLY_INTERVAL;
+  const seconds = Math.ceil(battle.matchRemaining);
+  matchClock.hidden = false;
+  matchClock.classList.toggle('sudden-death', battle.suddenDeath);
+  matchClock.textContent = battle.suddenDeath ? 'SUDDEN DEATH · Вода поднимается' :
+    `До подъёма воды · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  if (!battle.jetpackFuel) flightKeys.clear();
+  const nextDrop = battle.nextSupplyTurn;
   supplyCaption.hidden = battle.supplies.length === 0 && nextDrop > MAX_TURNS;
   supplyCaption.textContent = battle.supplies.length
     ? `Аирдроп · ${battle.supplies.length} на арене`
@@ -445,6 +459,7 @@ function help(): void {
       <div><dt>Ходьба</dt><dd><kbd>A</kbd> <kbd>D</kbd></dd></div>
       <div><dt>Прыжок</dt><dd><kbd>W</kbd> / <kbd>Enter</kbd>, назад — <kbd>Backspace</kbd></dd></div>
       <div><dt>Реактивный рывок</dt><dd><kbd>E</kbd></dd></div>
+      <div><dt>Реактивный ранец</dt><dd>Стрелки / WASD, пробел — сброс</dd></div>
       <div><dt>Прицел</dt><dd>Мышь или <kbd>↑</kbd> <kbd>↓</kbd></dd></div>
       <div><dt>Разворот</dt><dd><kbd>Q</kbd></dd></div>
       <div><dt>Сила</dt><dd>Удерживай ЛКМ или пробел</dd></div>
@@ -569,6 +584,11 @@ async function startRewardAd(): Promise<void> {
   if (modal === 'collection') renderCollection(earned ? `Награда за просмотр: +${AD_REWARD} ◆` : 'Просмотр не засчитан. Попробуй позже.');
 }
 
+menu.addEventListener('click', event => {
+  if (event.detail === 0 || (event.target as Element).closest('button, select, label, details, .team-style, h1')) return;
+  field.dropAt(event.clientX, event.clientY);
+});
+
 arenaSelect.addEventListener('change', () => {
   const arena = selectedArena();
   showArena(arena);
@@ -582,7 +602,6 @@ byId('play-ai').addEventListener('click', () => requestNew('ai'));
 byId('play-local').addEventListener('click', () => requestNew('local'));
 byId('pause-button').addEventListener('click', pause);
 byId('help-button').addEventListener('click', help);
-byId('footer-help').addEventListener('click', help);
 byId('collection-button').addEventListener('click', () => renderCollection());
 byId('sound-button').addEventListener('click', () => {
   profile.muted = !profile.muted;
@@ -675,6 +694,16 @@ for (const [id, direction] of [['move-left', -1], ['move-right', 1]] as const) {
   });
 }
 
+const flightCodes = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD', 'KeyW', 'KeyS'];
+
+function updateFlightInput(battle: Battle): void {
+  const pressed = (arrow: string, key: string) => Number(flightKeys.has(arrow) || flightKeys.has(key));
+  battle.flightInput = {
+    x: pressed('ArrowRight', 'KeyD') - pressed('ArrowLeft', 'KeyA'),
+    y: pressed('ArrowDown', 'KeyS') - pressed('ArrowUp', 'KeyW'),
+  };
+}
+
 window.addEventListener('keydown', event => {
   const battle = field.battle;
   if (!battle || modal) return;
@@ -693,6 +722,20 @@ window.addEventListener('keydown', event => {
   if (event.shiftKey && event.code.startsWith('Arrow')) {
     event.preventDefault();
     field.inspect(event.code==='ArrowLeft'?80:event.code==='ArrowRight'?-80:0,event.code==='ArrowUp'?80:event.code==='ArrowDown'?-80:0);
+    return;
+  }
+  if (battle.jetpackFuel && field.playerCanMove && (event.code === 'Space' || flightCodes.includes(event.code))) {
+    event.preventDefault();
+    if (event.code === 'Space') {
+      if (!event.repeat) {
+        flightKeys.clear();
+        battle.dropJetpack();
+        updateBattle(battle);
+      }
+    } else {
+      flightKeys.add(event.code);
+      updateFlightInput(battle);
+    }
     return;
   }
   if (!field.playerCanAim && !field.playerCanMove) return;
@@ -724,11 +767,17 @@ window.addEventListener('keydown', event => {
   }
 });
 window.addEventListener('keyup', event => {
+  if (flightKeys.delete(event.code) && field.battle) updateFlightInput(field.battle);
   if (event.code === 'Space') field.releaseCharge('key');
   if ((['ArrowLeft','KeyA'].includes(event.code) && field.battle?.moveDirection === -1) ||
       (['ArrowRight','KeyD'].includes(event.code) && field.battle?.moveDirection === 1)) move(0);
 });
-window.addEventListener('blur', () => { move(0); field.cancelCharge(); });
+window.addEventListener('blur', () => {
+  flightKeys.clear();
+  if (field.battle) updateFlightInput(field.battle);
+  move(0);
+  field.cancelCharge();
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && field.battle) checkpoint(field.battle, true);
   syncPause();

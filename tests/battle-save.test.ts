@@ -51,7 +51,7 @@ it('keeps new field items and supply ammunition, and reads saves from the previo
   }));
   const slot = new MatchSlot(storage);
   const restored = slot.read()!;
-  expect(restored.ammo[0]).toEqual({ bolt: Infinity, slag: 2, hammer: 0, magnet: 1, mine: 1, air: 1, toaster: 1, cluster: 2, frost: 1, scarab: 1, prism: 1, stamp: 1, bat: 3, drill: 3, prod: Infinity });
+  expect(restored.ammo[0]).toEqual({ bolt: Infinity, slag: 2, hammer: 0, magnet: 1, mine: 1, air: 1, toaster: 1, cluster: 2, frost: 1, scarab: 1, prism: 1, stamp: 1, bat: 3, drill: 3, jetpack: 2, prod: Infinity });
   expect(restored.mines).toEqual([]);
   restored.mines.push({ x: 490, y: 352, armsAt: 2 });
   restored.supplies.push({ x: 410, y: 123, kind: 'ammo', weapon: 'air' });
@@ -88,4 +88,22 @@ it('protects a newer checkpoint when a stale tab writes or ends a battle', () =>
   expect(new MatchSlot(storage).read()?.checkpoint()).toEqual(resumed.checkpoint());
   expect(newTab.clear()).toBe('written');
   expect(new MatchSlot(storage).read()).toBeNull();
+});
+
+it('restores a flying jetpack, lit mine, descending crate and raised water', () => {
+  const storage = memoryStorage();
+  const slot = new MatchSlot(storage);
+  const battle = new Battle('local', SHIPYARD, () => .5, 'normal', undefined, 45, 180);
+  battle.select('jetpack');
+  battle.fire();
+  battle.flightInput = { x: 0, y: -1 };
+  battle.mines[0].fuse = 1.4;
+  battle.supplies.push({ x: 410, y: 120, kind: 'repair', dropX: 410, descent: 1.1 });
+  battle.matchRemaining = 0;
+  battle.waterRise = 28;
+  battle.step();
+  expect(slot.save(battle)).toBe('written');
+  const restored = slot.read()!;
+  expect(restored.checkpoint()).toEqual(battle.checkpoint());
+  expect(restored.flightInput).toEqual({ x: 0, y: 0 });
 });

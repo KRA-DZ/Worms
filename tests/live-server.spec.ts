@@ -56,6 +56,7 @@ test('Go Live can open the ready game from files in the repository checkout', as
     const arena = testInfo.project.name === 'desktop'
       ? { id: 'moss-citadel', name: 'Мшистая цитадель' }
       : { id: 'sky-islands', name: 'Небесные острова' };
+    await page.locator('#match-settings summary').click();
     await page.getByLabel('Арена', { exact: true }).selectOption(arena.id);
     await page.getByRole('button', { name: 'Играть против ИИ' }).click();
     await expect(page.locator('#arena-name')).toHaveText(arena.name);
@@ -65,7 +66,7 @@ test('Go Live can open the ready game from files in the repository checkout', as
         const image = icon as HTMLImageElement;
         return image.naturalWidth >= 64 && image.naturalHeight >= 32 && image.src.startsWith('data:image/png;');
       }));
-    expect(sprites).toEqual(Array(15).fill(true));
+    expect(sprites).toEqual(Array(16).fill(true));
     const fits = await page.locator('#game canvas').evaluate(canvas => {
       const field = canvas.parentElement!.getBoundingClientRect();
       const bounds = canvas.getBoundingClientRect();

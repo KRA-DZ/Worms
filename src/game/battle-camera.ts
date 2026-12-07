@@ -29,6 +29,16 @@ export class BattleCamera {
 
   explode(at: Point): void { this.impact = at; }
 
+  updateAttract(cam: Phaser.Cameras.Scene2D.Camera, battle: Battle, dt: number): void {
+    const { width, height } = battle.arena;
+    const zoom = Math.max(cam.width / width, cam.height / height * .77);
+    const halfWidth = Math.min(width / 2, cam.width / zoom / 2);
+    const action = battle.projectile ?? battle.active;
+    const target = clamp(width * .29 + action.x * .42, halfWidth, width - halfWidth);
+    this.center.x = Phaser.Math.Linear(this.center.x, target, 1 - Math.exp(-1.5 * dt));
+    cam.setZoom(zoom).centerOn(this.center.x, height - cam.height / zoom / 2 + 5);
+  }
+
   update(cam: Phaser.Cameras.Scene2D.Camera, battle: Battle, playing: boolean, dt: number): void {
     const { width, height } = battle.arena;
     const retreating = battle.retreat > 0 && (battle.moveDirection !== 0 || Math.abs(battle.active.vy) > 5);
