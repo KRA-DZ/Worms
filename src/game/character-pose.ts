@@ -38,6 +38,7 @@ export class CharacterPose {
     const step = walking && grounded && distance > 0.01;
     const blend = 1 - Math.exp(-dt * 16);
     this.facing += (robot.facing - this.facing) * blend;
+    const previousStep = Math.floor(this.stride / Math.PI);
     if (step) this.stride += distance * 0.18;
     const left = terrain.surface(robot.x - 7, robot.y - 7);
     const right = terrain.surface(robot.x + 7, robot.y - 7);
@@ -66,6 +67,7 @@ export class CharacterPose {
     this.takeoff = Math.max(0, this.takeoff - dt);
     this.hit = Math.max(0, this.hit - dt);
     return {
+      footstep: step && Math.floor(this.stride / Math.PI) !== previousStep,
       hurt, hardLanding, blink:(this.clock+robot.id*.71)%3.9<.105, stride:this.stride, y, rotation: this.slope + this.spin + (step ? Math.sin(this.stride) * Math.PI / 22.5 : 0),
       sx: .4 * this.facing * (1 - stretch), sy: .4 * (1 + stretch),
       flash: this.hit > 0 && Math.floor(this.hit * 18) % 2 === 1,

@@ -300,9 +300,6 @@ input[type='range'] { width: 100%; height: 23px; margin: 0; accent-color: var(--
 .key-list div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); padding: 7px 0; }
 .key-list dd { margin: 0; text-align: right; }
 .fine { color: var(--muted); font-size: 0.87rem; }
-.result-score { display: flex; align-items: center; gap: 10px; margin: 9px 0 16px; color: var(--muted); }
-.result-score strong { font: 400 1.25rem Rubik, sans-serif; color: var(--amber); }
-.result-score strong:last-child { color: var(--steel); }
 .reward-line strong, .case-message { color: var(--amber); }
 .case {
   display: grid;
@@ -794,3 +791,60 @@ body { overflow: hidden; }
 @keyframes case-roll {from {transform:translateX(0)} to {transform:translateX(calc(-100% + 72px))}}
 @media(max-width:520px){#inventory .weapon-category {grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){.case-reel div{animation-duration:.01ms}}
+
+/* Match results and collection */
+.podium { display:grid; grid-template-columns:1fr 1fr; gap:5px; align-items:end;
+  background:radial-gradient(ellipse at bottom,#80503166,transparent 72%); }
+.podium article { text-align:center; color:var(--team); }
+.podium img { display:block; margin:auto; width:clamp(60px,19vw,94px); filter:drop-shadow(0 3px 2px #17131b); }
+.podium article div { display:grid; gap:3px; padding:8px; border-top:4px solid;
+  border-radius:10px 10px 3px 3px; background:linear-gradient(#544650,#372f3c); }
+.podium .champions div { padding-bottom:30px; background:linear-gradient(#735137,#423335); }
+.podium b { font-size:.8rem; color:#fff1cd; }
+.podium span { font-size:1.15rem; color:white; }
+.awards { list-style:none; padding:10px 0; margin:4px 0; font-size:.9rem; line-height:1.55; }
+.awards b { color:#ffd58b; }
+.back-collection { margin:-6px 0 8px; }
+.skin-icon img { display:block; width:36px; height:36px; object-fit:contain; background:var(--swatch); border-radius:8px; }
+.showcase article,.skin strong,.inventory-header strong { min-width:0; overflow-wrap:anywhere; }
+.showcase article { font-size:.85rem; }
+.showcase img,#inventory .weapon img { image-rendering:auto; object-fit:contain; }
+#inventory { z-index:5; }
+#inventory .weapon { min-width:0; }
+#inventory .weapon img { height:75%; margin-bottom:5px; }
+#inventory .ammo { right:1px; bottom:1px; }
+#inventory-toggle { max-width:245px; }
+#pad.flying #skip-turn { visibility:hidden; }
+.match-clock { top:max(16px,env(safe-area-inset-top)); width:max-content; max-width:calc(100vw - 175px); }
+#retreat-clock { top:max(57px,calc(env(safe-area-inset-top) + 43px)); width:max-content; }
+@media (max-width:1080px) {
+  #score { bottom:max(84px,calc(env(safe-area-inset-bottom) + 76px)); }
+  body:has(#pad:not([hidden])) #score { left:auto; right:max(14px,env(safe-area-inset-right));
+    transform:none; width:min(340px,calc(100vw - 164px)); min-width:0; }
+}
+@media (max-width:550px) {
+  .arsenal-caption small { display:none; }
+  .arsenal-caption { grid-template-columns:1fr; min-width:0; }
+  #inventory-toggle { padding-inline:6px; gap:5px; min-width:0; max-width:min(210px,calc(100vw - 156px)); }
+  #inventory-toggle img { width:42px; object-fit:contain; }
+  #active-weapon-name { font-size:11px; }
+  #inventory-toggle { height:auto; min-height:56px; }
+  #fuse-control { display:flex; align-items:center; }
+  #score .squad { gap:3px; padding:4px; }
+  .match-clock { font-size:.69rem; left:53%; max-width:calc(100vw - 145px); }
+  #retreat-clock { left:53%; font-size:.77rem; }
+  #inventory-name { font-size:1.1rem; }
+  #inventory .weapon[data-shortcut]::before { display:none; }
+  #inventory .weapon-category:last-child { grid-column:1/-1; grid-template-columns:repeat(6,minmax(0,1fr)); }
+}
+@media (max-width:480px) {
+  .skins { grid-template-columns:1fr; }
+  .dialog nav.dialog-actions { display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-bottom:8px; }
+  .dialog nav .text-button { background:#413643; border-radius:8px; }
+}
+@media (max-height:460px) and (min-width:540px) {
+  body:has(#pad:not([hidden])) #score { width:32vw; }
+  #score .squad { padding:2px 4px; }
+  #score img { width:16px; }
+  #score span,#score strong { font-size:.65rem; }
+}

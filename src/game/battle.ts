@@ -42,6 +42,7 @@ export interface Robot extends Point {
   jumpSpeed?: number;
   fallStartY?: number;
   turnDamage?: number;
+  damageDealt?: number;
   playerDamage?: number;
   playerElimination?: boolean;
   playerDrowning?: boolean;
@@ -55,7 +56,7 @@ export type Effect =
   | { type: 'shot' | 'bounce' | 'land' | 'tick' | 'mine-beep' | 'sudden-death' }
   | { type: 'voice'; skin: CharacterId; hurt: boolean }
   | { type: 'jump'; backflip?: boolean }
-  | { type: 'blast'; x: number; y: number; weapon: WeaponId; origin?: Point }
+  | { type: 'blast'; x: number; y: number; radius: number; weapon: WeaponId; origin?: Point }
   | { type: 'damage'; x: number; y: number; value: number }
   | { type: 'supply'; x: number; y: number; text: string }
   | { type: 'fall'; team: Team; x: number; y: number };
@@ -343,13 +344,19 @@ export class Battle {
     const lost = Math.min(robot.hp, damage);
     if (lost <= 0) return;
     robot.hp -= lost;
-    if (robot.team === 1 && this.activeTeam === 0) {
-      robot.playerDamage = (robot.playerDamage ?? 0) + lost;
-      if (!robot.hp) robot.playerElimination = true;
-    }
+    this.creditDamage(robot, lost);
     robot.turnDamage = (robot.turnDamage ?? 0) + lost;
     if (robot.hp === 0) robot.deathFuse = DEATH_FUSE;
     this.voice(robot, true);
+  }
+
+  private creditDamage(robot: Robot, lost: number): void {
+    if (robot.team === this.activeTeam) return;
+    this.active.damageDealt = (this.active.damageDealt ?? 0) + lost;
+    if (this.activeTeam === 0) {
+      robot.playerDamage = (robot.playerDamage ?? 0) + lost;
+      if (!robot.hp) robot.playerElimination = true;
+    }
   }
 
   lastWords(robot: Robot): string | undefined {
@@ -518,12 +525,21 @@ export class Battle {
       this.terrain.carve(x+dx*10,y-21+dy*9,34);
       Object.assign(actor,{x,y,vx:0,vy:0});
       this.drillSteps++;
+      this.hitExplosives(actor, true);
+      if (this.phase !== 'drilling') return;
     }
     if (this.active.y >= this.waterY) this.drown(this.active);
     else if (this.drillTime >= 2.5) {
       this.settle('Проход готов');
       this.startRetreat();
     }
+  }
+
+  projectileObstacle(point: Point, weapon: WeaponId): Supply | Barrel | undefined {
+    const supply = this.supplies.find(item => Math.abs(item.x - point.x) <= 14 &&
+      point.y >= item.y - 28 && point.y <= item.y);
+    if (supply || weapon === 'slag' || weapon === 'cluster') return supply;
+    return this.barrels.find(item => Math.abs(item.x - point.x) <= 14 && Math.abs(item.y - 17 - point.y) <= 17);
   }
 
   step(): void {
@@ -593,23 +609,20 @@ export class Battle {
         if (this.remaining === 0) this.settle('Время вышло');
       }
     } else if (this.phase === 'projectile' && this.projectile) {
-      let hitSupply: Supply | undefined;
-      let result = advanceShot(this.projectile, this.terrain, this.robots, this.wind, point => {
-        hitSupply = this.supplies.find(supply => Math.abs(supply.x - point.x) <= 14 &&
-          point.y >= supply.y - 28 && point.y <= supply.y);
-        return hitSupply !== undefined;
-      });
-      if (hitSupply) this.explodeSupply(hitSupply);
       const shot = this.projectile;
-      const barrel = this.barrels.find(b => Math.abs(b.x-shot.x) <= 14 && Math.abs(b.y-17-shot.y) <= 17);
-      if (barrel && shot.weapon !== 'slag' && shot.weapon !== 'cluster') {
-        this.ignite(barrel);
-        result = 'impact';
+      let obstacle: Supply | Barrel | undefined;
+      const result = advanceShot(shot, this.terrain, this.robots, this.wind, point => {
+        obstacle = this.projectileObstacle(point, shot.weapon);
+        return !!obstacle;
+      });
+      if (obstacle) {
+        if ('kind' in obstacle) this.explodeSupply(obstacle);
+        else this.ignite(obstacle);
       }
       if (result === 'bounce') this.effects.push({ type: 'bounce' });
       if (result === 'impact') {
-        if (hitSupply && this.projectile.weapon === 'mine') {
-          this.settle('Ящик уничтожен');
+        if (obstacle && shot.weapon === 'mine') {
+          this.settle('Цель уничтожена');
         } else if (this.projectile.weapon === 'mine') {
           const x = Math.max(12, Math.min(this.arena.width - 12, this.projectile.x));
           this.mines.push({ x, y: Math.min(this.projectile.y, this.terrain.surface(x, this.projectile.y)), armsAt: this.turn + 1 });
@@ -639,13 +652,15 @@ export class Battle {
       }
     } else if (this.phase === 'settling' && this.retreat === 0 && !this.hazards.droplets.length && !this.mines.some(mine => mine.fuse !== undefined) && !this.hasPendingDeaths()) {
       this.settlingTime = Math.min(8, this.settlingTime + STEP);
-      const moving = this.robots.some(robot => robot.hp > 0 && !robot.frozen && (Math.abs(robot.vx) >= 5 || Math.abs(robot.vy) >= 5 || !this.grounded(robot))) ||
-        this.barrels.some(barrel => barrel.vx || barrel.vy);
+      const fallingBarrel = this.barrels.some(barrel => barrel.vy !== undefined ||
+        !this.terrain.solid(barrel.x, barrel.y + 1));
+      const moving = fallingBarrel || this.robots.some(robot => robot.hp > 0 && !robot.frozen &&
+        (Math.abs(robot.vx) >= 5 || Math.abs(robot.vy) >= 5 || !this.grounded(robot)));
       const atRest = !moving;
       this.settledFor = atRest ? this.settledFor + STEP : 0;
       const driftOnly = this.robots.every(robot => robot.hp <= 0 ||
         (this.grounded(robot) && Math.hypot(robot.vx, robot.vy) < 30)) &&
-        !this.barrels.some(barrel => barrel.vy !== undefined);
+        !fallingBarrel;
       if (this.settledFor >= .52 || (this.settlingTime >= 8 && driftOnly)) this.finishTurn();
     }
   }
@@ -671,10 +686,10 @@ export class Battle {
     const radius = WEAPONS[weapon].radius * scale;
     this.terrain.carve(point.x, point.y, radius * (pulling ? .33 : .86));
     this.settledFor = this.settlingTime = 0;
-    this.effects.push({ type: 'blast', x: point.x, y: point.y, weapon, origin });
+    this.effects.push({ type: 'blast', x: point.x, y: point.y, radius, weapon, origin });
     for (const robot of this.robots) {
       if (robot.hp <= 0) continue;
-      const damage = Math.min(robot.hp, Math.round(damageAt(point, robot, weapon)*scale));
+      const damage = Math.min(robot.hp, damageAt(point, robot, weapon, scale));
       if (damage === 0) continue;
       delete robot.jumpSpeed;
       robot.fallStartY = robot.y;
@@ -705,8 +720,11 @@ export class Battle {
         barrel.vy = -120 - force * 150;
       }
     }
+    for (const mine of [...this.mines]) {
+      if (Math.hypot(mine.x - point.x, mine.y - 7 - point.y) <= radius) this.detonateMine(mine);
+    }
     for (const supply of [...this.supplies]) {
-      if (this.supplies.includes(supply) && Math.hypot(supply.x - point.x, supply.y - 14 - point.y) <= WEAPONS[weapon].radius * scale) {
+      if (this.supplies.includes(supply) && Math.hypot(supply.x - point.x, supply.y - 14 - point.y) <= radius) {
         this.explodeSupply(supply);
       }
     }
@@ -742,9 +760,17 @@ export class Battle {
     }
   }
 
+  private detonateMine(mine: Mine): void {
+    const index = this.mines.indexOf(mine);
+    if (index < 0) return; // A nested blast already consumed this mine.
+    this.mines.splice(index, 1);
+    this.explode({ x: mine.x, y: mine.y - 7 }, 'mine');
+  }
+
   private stepMines(): void {
-    for (let index = this.mines.length - 1; index >= 0; index--) {
-      const mine = this.mines[index];
+    for (const mine of [...this.mines]) {
+      const index = this.mines.indexOf(mine);
+      if (index < 0) continue;
       const floor = this.terrain.surface(mine.x, mine.y);
       mine.y = Math.min(floor, mine.y + 240 * STEP);
       if (mine.y >= this.waterY) {
@@ -762,8 +788,7 @@ export class Battle {
       const beat = Math.ceil(mine.fuse * 4);
       mine.fuse -= STEP;
       if (mine.fuse <= 1e-9) {
-        this.mines.splice(index, 1);
-        this.explode({ x: mine.x, y: mine.y - 7 }, 'mine');
+        this.detonateMine(mine);
       } else if (Math.ceil(mine.fuse * 4) < beat) this.effects.push({ type: 'mine-beep' });
     }
   }
@@ -817,7 +842,7 @@ export class Battle {
   private finishTurn(): void {
     if (this.suddenDeath) {
       this.waterRise += WATER_RISE;
-      for (const robot of this.robots) if (robot.hp > 0 && robot.y >= this.waterY) this.drown(robot);
+      for (const robot of this.robots) if (robot.hp > 0 && robot.y >= this.waterY) this.drown(robot, false);
     }
     if (this.robots.some(robot => robot.turnDamage)) {
       this.damagePause = DAMAGE_PAUSE;
@@ -888,9 +913,13 @@ export class Battle {
     return false;
   }
 
+  private floorAt(x: number, y: number): boolean {
+    return this.terrain.solid(x - BODY_HALF_WIDTH, y) || this.terrain.solid(x, y) ||
+      this.terrain.solid(x + BODY_HALF_WIDTH, y);
+  }
+
   private grounded(robot: Robot): boolean {
-    return robot.vy >= 0 && [-BODY_HALF_WIDTH, 0, BODY_HALF_WIDTH].some(
-      offset => this.terrain.solid(robot.x + offset, robot.y + 1.1));
+    return robot.vy >= 0 && this.floorAt(robot.x, robot.y + 1.1);
   }
 
   private moveX(robot: Robot, distance: number): boolean {
@@ -981,11 +1010,8 @@ export class Battle {
       if (barrel) this.ignite(barrel);
     }
     if (Math.hypot(robot.vx, robot.vy) < CRASH_SPEED) return;
-    const index = this.mines.findIndex(mine => Math.abs(mine.x - robot.x) < 21 && Math.abs(mine.y - robot.y) < 22);
-    if (index >= 0 && robot.hp > 0) {
-      const [mine] = this.mines.splice(index, 1);
-      this.explode({ x: mine.x, y: mine.y - 7 }, 'mine');
-    }
+    const hit = this.mines.find(mine => Math.abs(mine.x - robot.x) < 21 && Math.abs(mine.y - robot.y) < 22);
+    if (hit && robot.hp > 0) this.detonateMine(hit);
   }
 
   private stepRobot(robot: Robot, walked: boolean): void {
@@ -1015,7 +1041,9 @@ export class Battle {
     const slices = Math.max(1, Math.ceil(Math.abs(travel) / 2));
     for (let index = 0; index < slices; index++) {
       const y = robot.y + travel / slices;
-      if (this.collision(robot.x, y)) {
+      // Only a foot contact can stop descent. A tunnel lip against the
+      // shoulder used to keep settling forever with no ground underfoot.
+      if (robot.vy < 0 ? this.collision(robot.x, y) : this.floorAt(robot.x, y - 1)) {
         if (robot.vy < 0) robot.vy = 0;
         else {
           this.hitExplosives(robot, moving || robot.x !== startX || robot.y !== startY);
@@ -1082,13 +1110,14 @@ export class Battle {
     if (robot === this.active) this.interruptMovement();
   }
 
-  private drown(robot: Robot): void {
-    if (robot.hp > 0 && robot.team === 1 && this.activeTeam === 0) {
-      robot.playerDamage = (robot.playerDamage ?? 0) + robot.hp;
-      robot.playerElimination = robot.playerDrowning = true;
-    }
-    if (robot.hp > 0) robot.turnDamage = (robot.turnDamage ?? 0) + robot.hp;
+  private drown(robot: Robot, credit = true): void {
+    const lost = robot.hp;
     robot.hp = 0;
+    if (lost && credit) {
+      this.creditDamage(robot, lost);
+      if (robot.team === 1 && this.activeTeam === 0) robot.playerDrowning = true;
+    }
+    if (lost) robot.turnDamage = (robot.turnDamage ?? 0) + lost;
     delete robot.deathFuse;
     this.effects.push({type:'fall',team:robot.team,x:robot.x,y:this.waterY});
     if (robot === this.active) this.interruptMovement();

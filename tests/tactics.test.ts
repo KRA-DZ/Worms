@@ -287,3 +287,71 @@ it.each(['walking', 'falling'] as const)('ignites a barrel on ordinary %s contac
   expect(b.barrels).toHaveLength(0);
   expect(b.effects.some(effect => effect.type === 'blast' && effect.weapon === 'hammer')).toBe(true);
 });
+
+it('resolves a fuse, adjacent mines and a barrel once each in the same step', () => {
+  const b = new Battle('local', undefined, () => .5, 'normal', undefined, undefined, undefined, false);
+  const y = b.terrain.surface(430);
+  b.mines.push({ x: 430, y, armsAt: 1, fuse: STEP }, { x: 490, y, armsAt: 1 },
+    { x: 640, y, armsAt: 1 }, { x: 980, y, armsAt: 1 });
+  b.barrels.push({ x: 555, y });
+  b.step();
+  expect(b.mines.map(mine => mine.x)).toEqual([980]);
+  expect(b.barrels).toHaveLength(0);
+  expect(b.effects.filter(effect => effect.type === 'blast')).toHaveLength(4);
+  b.skip();
+  advance(b, 6);
+  expect(b.turn).toBe(2);
+});
+
+it('slides past a shoulder-height remnant instead of landing on air', () => {
+  const b = new Battle('local', undefined, () => .5, 'normal', undefined, undefined, undefined, false);
+  const { x, y } = b.active;
+  const { cellSize } = b.arena;
+  b.active.y -= 90;
+  const row = Math.floor((b.active.y - 20) / cellSize);
+  b.terrain.cells[row * b.terrain.columns + Math.floor(x / cellSize)] = 1;
+  b.skip();
+  advance(b, 2);
+  expect(b.robots[0].y).toBeCloseTo(y, -1);
+  expect(b.turn).toBe(2);
+});
+
+it('steers a vertical jump in both directions without damaging the jumper', () => {
+  const b = new Battle('local', undefined, () => .5, 'normal', undefined, undefined, undefined, false);
+  const actor = b.active, x = actor.x;
+  b.jump();
+  advance(b, .25);
+  expect(actor.x).toBe(x);
+  b.moveDirection = 1;
+  advance(b, .25);
+  expect(actor.x).toBeGreaterThan(x + 30);
+  b.moveDirection = -1;
+  advance(b, .25);
+  b.moveDirection = 0;
+  advance(b, 1);
+  expect(actor.x).toBeCloseTo(x);
+  expect(actor.hp).toBe(100);
+  expect(b.phase).toBe('aim');
+});
+
+it('waits for a barrel falling into a crater before switching teams', () => {
+  const b = new Battle('local', undefined, () => .5, 'normal', undefined, undefined, undefined, false);
+  const x = 550, floor = b.terrain.surface(x);
+  b.barrels.push({ x, y: floor - 205 });
+  b.skip();
+  advance(b, .8);
+  expect(b.turn).toBe(1);
+  advance(b, 1);
+  expect(b.turn).toBe(2);
+  expect(b.barrels[0].y).toBeCloseTo(floor, -1);
+});
+
+it('limits a fragment to its displayed blast radius and persists credited enemy damage', () => {
+  const b = new Battle('ai', undefined, () => .5, 'normal', undefined, undefined, undefined, false);
+  const enemy = b.robots[2];
+  b.detonateFragment({x:enemy.x + 40, y:enemy.y - 22});
+  expect(enemy.hp).toBe(100);
+  b.detonateFragment({x:enemy.x, y:enemy.y - 22});
+  expect(enemy.hp).toBeLessThan(100);
+  expect(Battle.resume(b.checkpoint()!, b.arena).active.damageDealt).toBe(100 - enemy.hp);
+});

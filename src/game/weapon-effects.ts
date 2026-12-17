@@ -3,7 +3,7 @@ import type { Point, Shot } from './ballistics';
 import { WEAPONS, type WeaponId } from './content';
 import { accents } from './weapon-art';
 
-export type BlastAnimation = Point & { weapon: WeaponId; age: number; origin?: Point };
+export type BlastAnimation = Point & { weapon: WeaponId; radius: number; age: number; origin?: Point };
 export const BLAST_DURATION = 0.62;
 
 export function drawShot(
@@ -71,8 +71,8 @@ export function drawShot(
 }
 
 export function drawBlast(graphics: Phaser.GameObjects.Graphics, blast: BlastAnimation): void {
-  const { x, y, weapon, age, origin } = blast;
-  const { radius, color } = WEAPONS[weapon];
+  const { x, y, weapon, age, origin, radius } = blast;
+  const { color } = WEAPONS[weapon];
   const accent = accents[weapon];
   const progress = age / BLAST_DURATION;
   const alpha = 1 - progress;

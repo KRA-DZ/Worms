@@ -167,17 +167,18 @@ function advanceScarab(shot: Shot, terrain: Terrain, robots: readonly Target[]):
 
 export function predict(
   shot: Shot, terrain: Terrain, robots: readonly Target[], wind: number, trail?: Point[], ticks = Infinity,
+  hitObject?: (point: Point) => boolean,
 ): ShotResult {
   for (let tick = 0; tick < ticks; tick++) {
-    const result = advanceShot(shot, terrain, robots, wind);
+    const result = advanceShot(shot, terrain, robots, wind, hitObject);
     if (trail && tick % 5 === 0) trail.push({ x: shot.x, y: shot.y });
     if (result === 'impact' || result === 'miss') return result;
   }
   return 'flying';
 }
 
-export function damageAt(point: Point, robot: Target, weapon: WeaponId): number {
+export function damageAt(point: Point, robot: Target, weapon: WeaponId, scale = 1): number {
   const spec = WEAPONS[weapon];
   const distance = Math.hypot(robot.x - point.x, robot.y - ROBOT_HEIGHT / 2 - point.y);
-  return Math.round(spec.damage * Math.max(0, 1 - distance / spec.radius));
+  return Math.round(spec.damage * Math.max(0, scale - distance / spec.radius));
 }

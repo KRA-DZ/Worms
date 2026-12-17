@@ -3,7 +3,7 @@ import { CHARACTERS, CHARACTER_IDS, DEFAULT_STYLES, type CharacterId } from './g
 import Phaser from 'phaser';
 import { Battle, BOOST_COST, MAX_TURNS, type Mode } from './game/battle';
 import { MATCH_KEY, MatchSlot } from './game/battle-save';
-import { acceptsFuse, arenaWithSquads, targetsFromAbove, AI_DIFFICULTIES, ARENAS, TEAMS, WEAPONS, WEAPON_IDS, type Arena, type Difficulty, type Direction, type WeaponId } from './game/content';
+import { acceptsFuse, arenaWithSquads, robotNicknames, targetsFromAbove, AI_DIFFICULTIES, ARENAS, TEAMS, WEAPONS, WEAPON_IDS, type Arena, type Difficulty, type Direction, type WeaponId } from './game/content';
 import { arenaBackdrop, IMAGE_FILES, SPRITES, weaponSprite } from './config/assets';
 import { Field } from './game/field';
 import {
@@ -37,6 +37,7 @@ const boost = byId<HTMLButtonElement>('boost');
 const supplyCaption = byId('supply-caption');
 const matchClock = byId('match-clock');
 const flightKeys = new Set<string>();
+const walkKeys = new Set<string>();
 
 const profile = readProfile({ getItem: key => localStorage.getItem(key) });
 const skinOverride=byId<HTMLInputElement>("all-skins");
@@ -176,7 +177,7 @@ const field = new Field({
       ? battle.winner === 0 ? 'Победа!' : 'ИИ победил'
       : `Победили ${TEAMS[battle.winner!].name}`;
     showDialog('result', result, `
-      <div class="result-score"><strong>${battle.totalHp(0)}</strong><span>прочность команд</span><strong>${battle.totalHp(1)}</strong></div>
+      ${podium(battle)}
       ${reward ? `<p class="reward-line">Награда за бой <strong>+${reward} ◆</strong></p>` : ''}
       <div class="dialog-actions"><button class="button primary" data-action="rematch" type="button">Реванш</button>
       <button class="button secondary" data-action="home" type="button">В меню</button></div>`);
@@ -222,6 +223,7 @@ function syncPause(): void {
     field.cancelCharge();
     inventory(false);
     flightKeys.clear();
+    walkKeys.clear();
     if (battle) {
       battle.moveDirection = 0;
       battle.flightInput = { x: 0, y: 0 };
@@ -300,12 +302,34 @@ function handoff(battle: Battle): void {
     <button class="button primary wide" data-action="close" type="button">Начать ход</button>`);
 }
 
-function startNew(mode: Mode): void {
+function podium(battle: Battle): string {
+  const names = robotNicknames(battle.teamStyles, battle.arena.spawn[0].length, battle.arena.layoutSeed ?? 0);
+  const teams = ([0, 1] as const).map(team => {
+    const winner = battle.winner === team;
+    const rank = battle.winner === 'draw' ? 'Ничья' : winner ? '1 место' : '2 место';
+    return `<article class="${winner ? 'champions' : ''}" style="--team:${TEAMS[team].color}">
+      ${portrait(battle.teamStyles[team])}
+      <div><b>${rank}</b><strong>${TEAMS[team].name}</strong><span>${battle.totalHp(team)} ОЗ</span></div>
+    </article>`;
+  });
+  const hitter = battle.robots.reduce((a, b) => (a.damageDealt ?? 0) >= (b.damageDealt ?? 0) ? a : b);
+  const survivor = battle.robots.reduce((a, b) => a.hp >= b.hp ? a : b);
+  const awards = [
+    hitter.damageDealt ? `<b>Гроза свалки</b> · ${names[hitter.id]} — ${hitter.damageDealt} урона`
+      : '<b>Дипломаты года</b> · Ни одного попадания по врагу',
+    survivor.hp ? `<b>Крепкий орешек</b> · ${names[survivor.id]} — ${survivor.hp} ОЗ`
+      : '<b>Групповая эвакуация</b> · На арене никого не осталось',
+  ];
+  return `<div class="podium">${teams.join('')}</div>
+    <ul class="awards">${awards.map(text => `<li>${text}</li>`).join('')}</ul>`;
+}
+
+function startNew(mode: Mode, styles: Battle['teamStyles'] = selectedStyles): void {
   const difficulty = mode === 'ai' ? difficultySelect.value as Difficulty : 'normal';
   const arena = tacticalArena(arenaWithSquads(selectedArena(), Number(squadSelect.value)), Math.floor(Math.random()*0x100000000));
   const turnSeconds = Number(byId<HTMLSelectElement>('turn-duration').value);
   const matchSeconds = Number(byId<HTMLSelectElement>('match-duration').value);
-  enterBattle(new Battle(mode, arena, Math.random, difficulty, [...selectedStyles], turnSeconds, matchSeconds));
+  enterBattle(new Battle(mode, arena, Math.random, difficulty, [...styles], turnSeconds, matchSeconds));
 }
 
 function requestNew(mode: Mode): void {
@@ -420,6 +444,16 @@ function updateBattle(battle: Battle): void {
   matchClock.textContent = battle.suddenDeath ? 'SUDDEN DEATH · Вода поднимается' :
     `До подъёма воды · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   if (!battle.jetpackFuel) flightKeys.clear();
+  if (!field.playerCanMove || battle.jetpackFuel) walkKeys.clear();
+  const pad = byId('pad');
+  if (pad.classList.contains('flying') !== (battle.jetpackFuel > 0)) {
+    pad.classList.toggle('flying', battle.jetpackFuel > 0);
+    byId('jump').setAttribute('aria-label', battle.jetpackFuel ? 'Лететь вверх' : 'Прыжок');
+    byId('flip').setAttribute('aria-label', battle.jetpackFuel ? 'Лететь вниз' : 'Сальто назад');
+    byId('flip').textContent = battle.jetpackFuel ? '↓' : '↶';
+    boost.textContent = battle.jetpackFuel ? '×' : '⇝';
+    boost.setAttribute('aria-label', battle.jetpackFuel ? 'Сбросить ранец' : 'Реактивный рывок');
+  }
   const nextDrop = battle.nextSupplyTurn;
   supplyCaption.hidden = battle.supplies.length === 0 && nextDrop > MAX_TURNS;
   supplyCaption.textContent = battle.supplies.length
@@ -439,7 +473,7 @@ function updateBattle(battle: Battle): void {
   byId('current-ammo').textContent = Number.isFinite(ammo) ? String(ammo) : '∞';
   if (!enabled) inventory(false);
   byId<HTMLButtonElement>('skip-turn').disabled = !enabled;
-  boost.disabled = !field.playerCanMove || battle.fuel < BOOST_COST;
+  boost.disabled = !field.playerCanMove || (!battle.jetpackFuel && battle.fuel < BOOST_COST);
   for (const button of movementButtons) button.disabled = !field.playerCanMove;
   for (const id of WEAPON_IDS) {
     const button = weaponButtons[id];
@@ -454,7 +488,9 @@ function updateBattle(battle: Battle): void {
 function showDialog(kind: NonNullable<Modal>, heading: string, html: string): void {
   modal = kind;
   title.textContent = heading;
-  dialogContents.innerHTML = html;
+  dialogContents.innerHTML = (kind === 'hub'
+    ? '<button class="text-button back-collection" data-action="collection">‹ Коллекция</button>' : '') + html;
+  dialog.scrollTop = 0;
   dialogClose.hidden = kind === 'handoff' || kind === 'result' || kind === 'pause';
   if (!dialog.open) dialog.showModal();
   if (dialogClose.hidden) dialogContents.querySelector<HTMLElement>('button')?.focus();
@@ -499,7 +535,7 @@ function renderCollection(message = ''): void {
     const owned = profile.owned.includes(skin.id);
     const equipped = profile.equipped[skin.kind] === skin.id;
     return `<article class="skin" style="--rarity:${rarity.color}; --swatch:#${skin.tint.toString(16).padStart(6, '0')}">
-      <span class="skin-icon" aria-hidden="true">${skin.kind === 'robot' ? '▣' : '➤'}</span>
+      <span class="skin-icon" aria-hidden="true"><img src="${assetUrl(IMAGE_FILES[skin.kind === 'robot' ? selectedStyles[0] : weaponSprite('bolt')])}" alt=""></span>
       <div><strong>${skin.name}</strong><span>${skin.kind === 'robot' ? 'Робот' : 'Оружие'} · ${owned ? 'В коллекции' : 'Не открыт'}</span></div>
       ${owned ? `<button class="text-button" type="button" data-action="equip" data-id="${skin.id}" aria-pressed="${equipped}">${equipped ? 'Снять' : 'Надеть'}</button>` : ''}
     </article>`;
@@ -555,6 +591,7 @@ function inventory(open: boolean): void {
     field.battle.inventoryOpen = open;
     if (open) {
       field.battle.moveDirection = 0;
+      walkKeys.clear();
       inspected = null;
       describeWeapon(field.battle,field.battle.weapon);
     }
@@ -623,14 +660,21 @@ function cases(reveal?:CharacterId):void {
     <strong>Кейс бойца</strong><span>Гайки · ${profile.credits}</span>
     <button id="buy-character" class="button primary" ${!locked.length || profile.credits<CASE_PRICE?'disabled':''}>${locked.length?'Открыть · '+CASE_PRICE+' ⚙':'Все бойцы открыты'}</button></div>
     ${reveal?`<div class="case-reel"><div>${[...CHARACTER_IDS,reveal].map(portrait).join('')}</div></div><p role="status">Новый боец · ${CHARACTERS[reveal].name}</p>`:''}
-    <button class="text-button" data-action="collection">Коллекция расцветок</button>`);
-  byId('buy-character').onclick=()=>{
+    `);
+  const buy = byId<HTMLButtonElement>('buy-character');
+  if (reveal && !buy.disabled) {
+    buy.disabled = true;
+    window.setTimeout(() => { buy.disabled = false; }, 950);
+  }
+  buy.onclick=()=>{
     if (profile.credits<CASE_PRICE || !locked.length) return;
     const id=locked[Math.floor(Math.random()*locked.length)];
     profile.credits-=CASE_PRICE;
     profile.characters.push(id);
     saveProfile();
     cases(id);
+    sound.unlock();
+    sound.play('case');
   };
 }
 
@@ -647,7 +691,7 @@ function showPlayerProfile(): void {
     <p>Бои с ИИ · ${profile.matches}　 Победы · ${profile.wins}　 Устранения · ${profile.eliminations}</p>`);
   const input=byId<HTMLInputElement>('player-name');
   input.value=profile.name;
-  input.onchange=()=>{profile.name=input.value.trim() || 'Игрок';saveProfile();};
+  input.oninput=()=>{profile.name=input.value.trim() || 'Игрок';saveProfile();};
 }
 
 function showOwnedItems(): void {
@@ -718,7 +762,7 @@ dialog.addEventListener('click', event => {
       break;
     case 'close': closeDialog(); break;
     case 'home': goHome(); break;
-    case 'rematch': if (field.battle) startNew(field.battle.mode); break;
+    case 'rematch': if (field.battle) startNew(field.battle.mode, field.battle.teamStyles); break;
     case 'new-ai': startNew('ai'); break;
     case 'new-local': startNew('local'); break;
     case 'case': {
@@ -726,6 +770,8 @@ dialog.addEventListener('click', event => {
       if (!result) return;
       saveProfile();
       renderCollection(result.duplicate ? `${result.skin.name} уже есть. Возврат +${DUPLICATE_REFUND} ◆` : `Новый скин: ${result.skin.name}`);
+      sound.unlock();
+      sound.play('case');
       break;
     }
     case 'equip': {
@@ -752,7 +798,9 @@ byId('jump').addEventListener('click', () => {
   if (field.playerCanMove) field.battle?.jump();
 });
 boost.addEventListener('click', () => {
-  if (field.playerCanMove) field.battle?.boost();
+  if (!field.playerCanMove) return;
+  if (field.battle?.jetpackFuel) field.battle.dropJetpack();
+  else field.battle?.boost();
 });
 byId('flip').addEventListener('click', () => {
   if (field.playerCanMove) field.battle?.jump(true);
@@ -762,20 +810,29 @@ function move(direction: 0 | Direction): void {
   if (field.battle && (direction === 0 || field.playerCanMove)) field.battle.moveDirection = direction;
 }
 
-for (const [id, direction] of [['move-left', -1], ['move-right', 1]] as const) {
+for (const [id, code, direction] of [
+  ['move-left', 'Left', -1], ['move-right', 'Right', 1], ['jump', 'Up', 0], ['flip', 'Down', 0],
+] as const) {
   const button = byId<HTMLButtonElement>(id);
   button.addEventListener('pointerdown', event => {
     if (event.button !== 0 || !field.playerCanMove) return;
-    button.setPointerCapture(event.pointerId);
-    move(direction);
+    if (field.battle?.jetpackFuel) {
+      button.setPointerCapture(event.pointerId);
+      flightKeys.add(code);
+      updateFlightInput(field.battle);
+    } else if (direction) {
+      button.setPointerCapture(event.pointerId);
+      move(direction);
+    }
   });
   for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     button.addEventListener(event, () => {
-      if (field.battle?.moveDirection === direction) move(0);
+      if (flightKeys.delete(code) && field.battle) updateFlightInput(field.battle);
+      if (direction && field.battle?.moveDirection === direction) move(0);
     });
   }
   button.addEventListener('click', event => {
-    if (event.detail !== 0 || !field.playerCanMove) return;
+    if (!direction || event.detail !== 0 || !field.playerCanMove) return;
     move(direction);
     window.setTimeout(() => {
       if (field.battle?.moveDirection === direction) move(0);
@@ -786,10 +843,10 @@ for (const [id, direction] of [['move-left', -1], ['move-right', 1]] as const) {
 const flightCodes = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD', 'KeyW', 'KeyS'];
 
 function updateFlightInput(battle: Battle): void {
-  const pressed = (arrow: string, key: string) => Number(flightKeys.has(arrow) || flightKeys.has(key));
+  const pressed = (side: string, key: string) => Number(flightKeys.has('Arrow' + side) || flightKeys.has(key) || flightKeys.has(side));
   battle.flightInput = {
-    x: pressed('ArrowRight', 'KeyD') - pressed('ArrowLeft', 'KeyA'),
-    y: pressed('ArrowDown', 'KeyS') - pressed('ArrowUp', 'KeyW'),
+    x: pressed('Right', 'KeyD') - pressed('Left', 'KeyA'),
+    y: pressed('Down', 'KeyS') - pressed('Up', 'KeyW'),
   };
 }
 
@@ -846,8 +903,12 @@ window.addEventListener('keydown', event => {
   if (!codes.includes(event.code)) return;
   event.preventDefault();
   switch (event.code) {
-    case 'ArrowLeft': case 'KeyA': move(-1); break;
-    case 'ArrowRight': case 'KeyD': move(1); break;
+    case 'ArrowLeft': case 'KeyA': case 'ArrowRight': case 'KeyD':
+      if (field.playerCanMove) {
+        walkKeys.add(event.code);
+        steer();
+      }
+      break;
     case 'Backspace': if (!event.repeat) battle.jump(true); break;
     case 'Enter': case 'KeyW': case 'ArrowUp': if (!event.repeat) battle.jump(); break;
     case 'KeyE': if (!event.repeat) battle.boost(); break;
@@ -863,10 +924,17 @@ window.addEventListener('keydown', event => {
 window.addEventListener('keyup', event => {
   if (flightKeys.delete(event.code) && field.battle) updateFlightInput(field.battle);
   if (event.code === 'Space') field.releaseCharge('key');
-  if ((['ArrowLeft','KeyA'].includes(event.code) && field.battle?.moveDirection === -1) ||
-      (['ArrowRight','KeyD'].includes(event.code) && field.battle?.moveDirection === 1)) move(0);
+  if (walkKeys.delete(event.code)) steer();
 });
+
+function steer(): void {
+  const left = walkKeys.has('ArrowLeft') || walkKeys.has('KeyA');
+  const right = walkKeys.has('ArrowRight') || walkKeys.has('KeyD');
+  move(left === right ? 0 : left ? -1 : 1);
+}
+
 window.addEventListener('blur', () => {
+  walkKeys.clear();
   flightKeys.clear();
   if (field.battle) updateFlightInput(field.battle);
   move(0);

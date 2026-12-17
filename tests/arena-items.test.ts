@@ -164,4 +164,5 @@ it('raises lethal water only at the end of turns after sudden death', () => {
   advanceUntil(battle, () => battle.winner !== null);
   expect(battle.waterY).toBe(water - 28);
   expect(battle.robots.every(robot => robot.hp === 0)).toBe(true);
+  expect(battle.robots.some(robot => robot.playerDrowning || robot.damageDealt)).toBe(false);
 });

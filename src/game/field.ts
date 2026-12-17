@@ -59,13 +59,12 @@ export class Field extends Phaser.Scene {
   private weapons: Phaser.GameObjects.Image[] = [];
   private overlays: Phaser.GameObjects.Image[] = [];
   private overlayCount = 0;
+  private floating = new Set<Phaser.GameObjects.Text>();
   private health: Phaser.GameObjects.Text[] = [];
   private nicknames: string[] = [];
   private sparks: Particle[] = [];
   private blasts: BlastAnimation[] = [];
   private trail: Point[] = [];
-  private aimTrail: Point[] = [];
-  private aimKey = '';
   private drawnRevision = -1;
   private accumulator = 0;
   private uiTime = 0;
@@ -161,6 +160,11 @@ export class Field extends Phaser.Scene {
     this.robots.forEach(sprite => sprite.destroy());
     this.weapons.forEach(sprite => sprite.destroy());
     this.weapons = [];
+    for (const label of this.floating) {
+      this.tweens.killTweensOf(label);
+      label.destroy();
+    }
+    this.floating.clear();
     this.health.forEach(text => text.destroy());
     this.health = [];
     this.nicknames = robotNicknames(battle.teamStyles, battle.arena.spawn[0].length, battle.arena.layoutSeed ?? 0);
@@ -181,7 +185,6 @@ export class Field extends Phaser.Scene {
     this.trail = [];
     this.sparks = [];
     this.blasts = [];
-    this.aimKey = '';
     this.accumulator = 0;
     this.uiTime = 0;
     this.drawnRevision = -1;
@@ -371,7 +374,7 @@ export class Field extends Phaser.Scene {
     battle.setAim({
       ...choice.aim,
       angle: choice.aim.angle + (Math.random() - 0.5) * difficulty.angleError,
-      power: choice.aim.power + (Math.random() - 0.5) * difficulty.powerError,
+      power: directFire(choice.weapon) ? 100 : choice.aim.power + (Math.random() - 0.5) * difficulty.powerError,
     });
     battle.fire();
   }
@@ -402,10 +405,10 @@ export class Field extends Phaser.Scene {
       } else if (effect.type === 'blast') {
         this.cameraRig.explode(effect);
         sound?.play('blast');
-        this.scatter(effect.x, effect.y, WEAPONS[effect.weapon].color, WEAPONS[effect.weapon].radius);
-        this.blasts.push({ x: effect.x, y: effect.y, weapon: effect.weapon, origin: effect.origin, age: 0 });
+        this.scatter(effect.x, effect.y, WEAPONS[effect.weapon].color, effect.radius);
+        this.blasts.push({ x: effect.x, y: effect.y, weapon: effect.weapon, origin: effect.origin, radius: effect.radius, age: 0 });
         if (this.battle && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          this.cameras.main.shake(170, WEAPONS[effect.weapon].radius / 28000);
+          this.cameras.main.shake(170, effect.radius / 28000);
         }
       } else if (effect.type === 'damage' || effect.type === 'supply') {
         const supply = effect.type === 'supply';
@@ -414,14 +417,22 @@ export class Field extends Phaser.Scene {
           fontFamily: 'Rubik, "Segoe UI", sans-serif' , fontSize: supply ? '18px' : '30px', fontStyle: 'bold', color: supply ? '#c1ffe2' : '#ffdc85',
           stroke: '#552e2f', strokeThickness: 6,
         }).setOrigin(0.5).setDepth(6);
-        this.tweens.add({ targets: label, y: label.y - 46, alpha: 0, duration: 900, onComplete: () => label.destroy() });
+        this.floatLabel(label, 46, 900);
       }
     }
   }
 
   private reaction(x:number,y:number,text:string,duration:number): void {
     const bubble=this.add.text(x,y,text,{fontFamily:'Rubik, sans-serif',fontSize:'18px',backgroundColor:'#302638',padding:{x:4,y:2},resolution:2}).setOrigin(.5,1).setDepth(6);
-    this.tweens.add({targets:bubble,y:y-30,alpha:0,duration,onComplete:()=>bubble.destroy()});
+    this.floatLabel(bubble, 30, duration);
+  }
+
+  private floatLabel(label: Phaser.GameObjects.Text, rise: number, duration: number): void {
+    this.floating.add(label);
+    this.tweens.add({ targets: label, y: label.y - rise, alpha: 0, duration, onComplete: () => {
+      this.floating.delete(label);
+      label.destroy();
+    }});
   }
 
   private tickParticles(dt: number): void {
@@ -483,8 +494,8 @@ export class Field extends Phaser.Scene {
 
   private drawLabelPill(graphics: Phaser.GameObjects.Graphics, label: Phaser.GameObjects.Text): void {
     graphics.fillStyle(0x17141c, .9)
-      .fillRoundedRect(label.x - label.width / 2 - 5, label.y - label.height / 2 - 2,
-        label.width + 10, label.height + 4, 8);
+      .fillRoundedRect(label.x - label.displayWidth / 2 - 5, label.y - label.displayHeight / 2 - 2,
+        label.displayWidth + 10, label.displayHeight + 4, 8);
   }
 
   private draw(time: number, dt = 0): void {
@@ -531,15 +542,41 @@ export class Field extends Phaser.Scene {
 
     const cam = this.cameras.main;
     const backY = cam.scrollY * .26 - battle.arena.height * .15;
-    const top = this.attract ? Math.min(backY, cam.scrollY) : backY;
-    const backdropHeight = this.attract ? Math.max(battle.arena.height * 1.35, cam.scrollY + cam.height / cam.zoom - top) :
-      battle.arena.height * 1.35;
+    const viewTop = cam.scrollY + cam.height * .5 * (1 - 1 / cam.zoom);
+    const top = Math.min(backY, viewTop);
+    const backdropHeight = Math.max(battle.arena.height * 1.35, viewTop + cam.height / cam.zoom - top);
     this.back.setDisplaySize(battle.arena.width * 1.35, backdropHeight)
       .setPosition(cam.scrollX * .34 - battle.arena.width * .18, top);
     this.sky.update(battle.arena, cam, time);
     const graphics = this.graphics.clear();
     this.feet.clear();
     this.overlayCount = 0;
+    const placed: Phaser.GameObjects.Text[] = [];
+    const placeLabel = (label: Phaser.GameObjects.Text, x: number, feet: number, aimSide = 0) => {
+      const scale = Phaser.Math.Clamp(1 / cam.zoom, .45, 1.85);
+      label.setScale(scale).setDepth(5);
+      const edge = label.displayWidth / 2 + 6;
+      const left = cam.scrollX + cam.width * .5 * (1 - 1 / cam.zoom);
+      const right = left + cam.width / cam.zoom;
+      if (x < left || x > right || feet < viewTop || feet > viewTop + cam.height / cam.zoom + ROBOT_HEIGHT) {
+        label.setVisible(false);
+        return;
+      }
+      x = Phaser.Math.Clamp(x - aimSide * edge, left + edge, right - edge);
+      const minY = viewTop + (battle.retreat ? 90 : 57) / cam.zoom + label.displayHeight / 2;
+      let y = feet - 59 - label.displayHeight / 2;
+      const below = y < minY;
+      if (below) y = Math.max(minY, feet + 8 + label.displayHeight / 2);
+      for (let i = 0; i < placed.length; i++) {
+        const overlap = placed.find(other => Math.abs(x - other.x) < edge + other.displayWidth / 2 + 6 &&
+          Math.abs(y - other.y) < label.displayHeight + 6);
+        if (!overlap) break;
+        y = overlap.y + (below ? 1 : -1) * (label.displayHeight + 7);
+      }
+      label.setPosition(x, y);
+      placed.push(label);
+      this.drawLabelPill(graphics, label);
+    };
     battle.robots.forEach((robot, index) => {
       const sprite = this.robots[index];
       const label = this.health[index];
@@ -553,8 +590,7 @@ export class Field extends Phaser.Scene {
         sprite.setPosition(robot.x, robot.y).setAlpha(.72).setRotation(0);
         const words = battle.lastWords(robot);
         if (words) {
-          label.setVisible(true).setText(words).setPosition(robot.x, robot.y - 73);
-          this.drawLabelPill(graphics, label);
+          placeLabel(label.setVisible(true).setText(words), robot.x, robot.y);
         }
         return;
       }
@@ -563,6 +599,7 @@ export class Field extends Phaser.Scene {
       const walking = !flying && isActive && battle.moveDirection !== 0 && battle.canMove && !this.paused;
       const id = this.attract?.cast[index] ?? battle.teamStyles[robot.team];
       const pose = this.poses[index].update(robot, battle.terrain, walking, dt);
+      if (this.battle && pose.footstep && !robot.tumbling) this.effectsSound.play('step');
       const x = robot.x, y = pose.y;
       if (pose.hurt) this.reaction(x+18,y-39,robot.tumbling?'😵':'😡',650);
       if (pose.hardLanding) this.reaction(x,y-38,'💫',720);
@@ -636,7 +673,8 @@ export class Field extends Phaser.Scene {
           const power=Math.round(this.chargePower());
           const shot=launch(robot,{...battle.aim,power},weapon,battle.arena.width);
           const dots: Point[]=[];
-          predict(shot,battle.terrain,battle.robots,battle.wind,dots,30+power*2);
+          predict(shot, battle.terrain, battle.robots, battle.wind, dots, 30 + power * 2,
+            point => !!battle.projectileObstacle(point, weapon));
           const tint=Phaser.Display.Color.HSLToColor((100-power)/270,.88,.57).color;
           for (const dot of dots) graphics.fillStyle(tint,.94).fillCircle(dot.x,dot.y,2.4);
         }
@@ -653,14 +691,15 @@ export class Field extends Phaser.Scene {
       if (!this.battle) return;
       graphics.fillStyle(0x24212a, 0.9).fillRect(x - 21, y - 55, 42, 7);
       graphics.fillStyle(color).fillRect(x - 19, y - 53, Math.round(robot.hp * 0.38), 3);
-      label.setText(`${this.nicknames[index]} · ${robot.hp}`).setPosition(x, y - 66);
-      this.drawLabelPill(graphics, label);
+      const aimingUp = isActive && this.playerCanAim && !targetsFromAbove(weapon) &&
+        (directFire(weapon) || this.charge) && battle.aim.angle > 24;
+      placeLabel(label.setText(`${this.nicknames[index]} · ${robot.hp}`), x, y, aimingUp ? robot.facing : 0);
       if (flying) {
         graphics.fillStyle(0x24212a).fillRect(x - 21, y - 47, 42, 6);
         graphics.fillStyle(0xffb95c).fillRect(x - 19, y - 45, 38 * battle.jetpackFuel / JETPACK_FUEL, 2);
       }
-      if (isActive) {
-        const top = y - 88 - (this.paused ? 0 : Math.round(Math.sin(time * 0.007) * 2));
+      if (isActive && label.visible && label.y < y) {
+        const top = label.y - label.displayHeight / 2 - 12 - (this.paused ? 0 : Math.round(Math.sin(time * 0.007) * 2));
         this.overlay(SPRITES.turn, x, top, 5).setDisplaySize(16, 16);
       }
     });
@@ -697,24 +736,14 @@ export class Field extends Phaser.Scene {
 
     if (this.playerCanAim && targetsFromAbove(battle.weapon)) {
       const { active, aim, weapon, terrain, wind } = battle;
-      const tool = weapon === 'jetpack';
-      const overhead = targetsFromAbove(weapon);
-      const key = [Math.round(active.x / 2), Math.round(active.y / 2), aim.angle, aim.power, aim.direction, aim.fuse, weapon, wind, terrain.revision].join(',');
-      if (tool) this.aimTrail = [];
-      else if (key !== this.aimKey) {
-        this.aimKey = key;
-        this.aimTrail = [];
-        predict(launch(active, aim, weapon, battle.arena.width), terrain, battle.robots, wind, this.aimTrail, overhead ? 180 : 49);
+      const shot = launch(active, aim, weapon, battle.arena.width);
+      const trail: Point[] = [];
+      const outcome = predict(shot, terrain, battle.robots, wind, trail, Infinity,
+        point => !!battle.projectileObstacle(point, weapon));
+      for (const point of trail) {
+        if (point.y >= 0) graphics.fillStyle(0xffefd0, .72).fillRect(Math.round(point.x), Math.round(point.y), 4, 4);
       }
-      this.aimTrail.forEach((point, index) => {
-        if (index < 1 || point.y < 0) return;
-        const alpha = overhead ? 0.72 : 0.85 - index * 0.049;
-        graphics.fillStyle(0xffefd0, alpha).fillRect(Math.round(point.x), Math.round(point.y), 4, 4);
-      });
-      const target = this.aimTrail.at(-1);
-      if (overhead && target) {
-        this.overlay(SPRITES.target, target.x, target.y, 5).setDisplaySize(30, 30);
-      }
+      if (outcome === 'impact') this.overlay(SPRITES.target, shot.x, shot.y, 5).setDisplaySize(30, 30);
     }
 
     for (const { pool, strips } of battle.hazards.visiblePools(battle)) {
@@ -769,13 +798,13 @@ export class Field extends Phaser.Scene {
     }
     for (const blast of this.blasts) {
       const wave = blast.age / BLAST_DURATION;
-      graphics.lineStyle(3*(1-wave)+1,WEAPONS[blast.weapon].color,1-wave).strokeCircle(blast.x,blast.y,WEAPONS[blast.weapon].radius*wave);
+      graphics.lineStyle(3*(1-wave)+1,WEAPONS[blast.weapon].color,1-wave).strokeCircle(blast.x,blast.y,blast.radius*wave);
       if (wave > .26) graphics.lineStyle(2,WEAPONS[blast.weapon].color,(1-wave)*.66)
-        .strokeCircle(blast.x,blast.y,WEAPONS[blast.weapon].radius*(wave-.26)*.82);
+        .strokeCircle(blast.x,blast.y,blast.radius*(wave-.26)*.82);
       if (wave < .2) graphics.fillStyle(0xffefc6,.7-wave*3).fillCircle(blast.x,blast.y,18+wave*50);
       drawBlast(graphics, blast);
       const progress = blast.age / BLAST_DURATION;
-      const size = 2 * WEAPONS[blast.weapon].radius * (0.32 + progress * 0.65);
+      const size = 2 * blast.radius * (0.32 + progress * 0.65);
       this.overlay(blastSprite(blast.weapon), blast.x, blast.y, 5, Math.min(3, Math.floor(progress * 4)))
         .setAlpha(1 - progress * 0.9).setDisplaySize(size, size);
     }

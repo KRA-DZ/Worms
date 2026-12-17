@@ -61,7 +61,7 @@ export const WEAPONS = {
     bounce: false, fuse: 2.4, color: 0xa8e84e,
   },
   prism: {
-    name: 'Призма', hint: 'Прямой луч без ветра и падения. Сила задаёт дальность', speed: 960,
+    name: 'Призма', hint: 'Прямой луч без ветра и падения. Стреляет сразу', speed: 960,
     gravity: 0, wind: 0, radius: 53, damage: 65, charges: 1,
     bounce: false, fuse: 0.55, color: 0xd781ff,
   },

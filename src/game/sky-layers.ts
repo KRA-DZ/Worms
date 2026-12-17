@@ -142,7 +142,7 @@ export class SkyLayers {
         .fillEllipse(left-19,top-5,49,22).fillEllipse(left+9,top-10,46,29);
 
     }
-    if (!arena.landscape) for(let i=0;i<10;i++){
+    if (arena.biome === 'industrial' || (!arena.biome && !arena.landscape)) for(let i=0;i<10;i++){
       const age = (time*.00024+i/10)%1;
       g.fillStyle(0x776278,(1-age)*.27).fillEllipse(arena.width*.54-x*.13+age*55,arena.height*.76-107-y*.09-age*85,10+age*30,8+age*16);
     }

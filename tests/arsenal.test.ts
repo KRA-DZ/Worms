@@ -44,6 +44,7 @@ it('uses the cryosphere timer and bounces more than once', () => {
 
 it('spreads fireworks laterally and lets an obelisk carve several depths in battle', () => {
   const battle = new Battle('local');
+  battle.mines.length = 0; // Isolate the three stamp craters from secondary blasts.
   const x = 550;
   const y = battle.terrain.surface(x);
   expect(blastPoints('cluster', { x, y }, battle.terrain).map(point => point.x)).toEqual([456, 550, 644]);
@@ -103,4 +104,18 @@ it('spends mobility charges only on a valid destination or hook', () => {
   b.step();
   b.releaseRope();
   expect(b.canAim).toBe(true);
+});
+
+it('stops the predicted arc at the same obstacle as the actual shot', () => {
+  const battle = new Battle('local', undefined, () => .5, 'normal', undefined, undefined, undefined, false);
+  battle.select('hammer');
+  battle.setAim({angle:0, direction:1, power:100});
+  const preview = launch(battle.active, battle.aim, battle.weapon, battle.arena.width);
+  battle.barrels.push({x:preview.x+55,y:preview.y+18});
+  expect(predict(preview, battle.terrain, battle.robots, battle.wind, [], 150,
+    point => !!battle.projectileObstacle(point, preview.weapon))).toBe('impact');
+  battle.fire();
+  for (let i=0; i<150 && battle.projectile; i++) battle.step();
+  expect(battle.barrels).toHaveLength(0);
+  expect(battle.effects).toContainEqual(expect.objectContaining({ type:'blast', x:preview.x, y:preview.y }));
 });

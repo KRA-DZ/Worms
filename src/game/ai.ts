@@ -1,4 +1,4 @@
-import { airPower, damageAt, launch, predict, type Aim } from './ballistics';
+import { airPower, damageAt, directFire, launch, predict, type Aim } from './ballistics';
 import type { Battle } from './battle';
 import { AI_DIFFICULTIES, targetsFromAbove, WEAPON_IDS, type Direction, type WeaponId } from './content';
 import { MINE_TRIGGER, blastPoints } from './arena-items';
@@ -48,7 +48,7 @@ export function chooseShot(battle: Battle): Choice {
       if (targetsFromAbove(weapon) || battle.ammo[shooter.team][weapon] === 0) continue;
       const maxAngle = weapon === 'scarab' ? 5 : 82;
       for (let angle = weapon === 'scarab' ? 5 : enemies.some(enemy => enemy.y > shooter.y + 48) ? -85 : 0; angle <= maxAngle; angle += difficulty.angleStep) {
-        for (let power = 35; power <= 100; power += difficulty.powerStep) evaluate({ angle, power, direction }, weapon);
+        for (let power = directFire(weapon) ? 100 : 35; power <= 100; power += difficulty.powerStep) evaluate({ angle, power, direction }, weapon);
       }
     }
   }
@@ -65,7 +65,7 @@ export function chooseShot(battle: Battle): Choice {
   const coarse = best;
   const angleRange = targetsFromAbove(coarse.weapon) || coarse.weapon === 'scarab' ? 0 : 4;
   for (let angle = Math.max(-85, coarse.aim.angle - angleRange); angle <= Math.min(90, coarse.aim.angle + angleRange); angle += 2) {
-    for (let power = Math.max(10, coarse.aim.power - 5); power <= Math.min(100, coarse.aim.power + 5); power += 2) {
+    for (let power = directFire(coarse.weapon) ? 100 : Math.max(10, coarse.aim.power - 5); power <= Math.min(100, coarse.aim.power + 5); power += 2) {
       evaluate({ angle, power, direction: coarse.aim.direction }, coarse.weapon);
     }
   }
